@@ -32,6 +32,6 @@ class NamingConventionConfigTest {
 		assertTrue(namingConventions.isValidPackageName("SnomedCT_International_PRODUCTION_20270701T120000Z.zip", false));
 		assertTrue(namingConventions.isValidPackageName("SnomedCT_InternationalRF2_PRODUCTION_20250101T120000Z.zip", true));
 		assertTrue(namingConventions.validateFileName("sct2_ConceptEdition_Full_INT_20270701.txt", false).isEmpty());
-		assertTrue(namingConventions.validateFileName("der2_cRefset_AssociationEditionSnapshot_INT_20270701.txt", false).isEmpty());
+		assertTrue(namingConventions.validateFileName("der2_cRefsetEdition_AssociationSnapshot_INT_20270701.txt", false).isEmpty());
 	}
 }
