@@ -13,6 +13,7 @@ import org.ihtsdo.otf.dao.s3.S3Client;
 import org.ihtsdo.otf.dao.s3.S3ClientFactory;
 import org.ihtsdo.otf.dao.s3.S3ClientImpl;
 import org.ihtsdo.otf.jms.MessagingHelper;
+import org.ihtsdo.otf.naming.NamingConventionConfiguration;
 import org.ihtsdo.otf.resourcemanager.ResourceManager;
 import org.ihtsdo.snomed.util.rf2.schema.SchemaFactory;
 import org.snomed.module.storage.ModuleStorageCoordinator;
@@ -58,6 +59,7 @@ import java.util.Arrays;
 @PropertySource(value = "classpath:application.properties", encoding = "UTF-8")
 @EnableConfigurationProperties
 @ComponentScan(basePackages = {"org.ihtsdo.buildcloud"})
+@Import(NamingConventionConfiguration.class)
 @EnableJpaRepositories
 @EnableJms
 @EnableAsync
