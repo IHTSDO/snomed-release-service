@@ -4,7 +4,6 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableMap;
 import com.google.gson.*;
-import jakarta.annotation.PostConstruct;
 import jakarta.jms.JMSException;
 import org.apache.activemq.command.ActiveMQQueue;
 import org.apache.activemq.command.ActiveMQTextMessage;
@@ -100,32 +99,39 @@ public class BuildServiceImpl implements BuildService {
 	public static final String PROGRESS_STATUS = "Progress Status";
 	public static final String MESSAGE = "Message";
 
-	@Autowired
-	private BuildDAO dao;
+	private final BuildDAO dao;
 
-	@Autowired
-	private ProductDAO productDAO;
+	private final ProductDAO productDAO;
 
-	@Autowired
-	private PreconditionManager preconditionManager;
+	private final PreconditionManager preconditionManager;
 
-	@Autowired
-	private PostconditionManager postconditionManager;
+	private final PostconditionManager postconditionManager;
 
-	@Autowired
-	private ReadmeGenerator readmeGenerator;
+	private final ReadmeGenerator readmeGenerator;
 
-	@Autowired
-	private SchemaFactory schemaFactory;
+	private final SchemaFactory schemaFactory;
 
-	@Autowired
-	private TransformationService transformationService;
+	private final TransformationService transformationService;
 
-	@Autowired
-	private PublishService publishService;
+	private final PublishService publishService;
 
-	@Autowired
-	private S3PathHelper pathHelper;
+	private final S3PathHelper pathHelper;
+
+	private final MessagingHelper messagingHelper;
+
+	private final ActiveMQTextMessage buildStatusTextMessage;
+
+	private final BuildStatusTrackerDao statusTrackerDao;
+
+	private final InputFileService inputFileService;
+
+	private final ModuleStorageCoordinator moduleStorageCoordinator;
+
+	private final ReleaseManifestService releaseManifestService;
+
+	private final PackageTypeService packageTypeService;
+
+	private final ResourceManager dailyBuildResourceManager;
 
 	@Value("${srs.file-processing.failureMaxRetry}")
 	private Integer fileProcessingFailureMaxRetry;
@@ -149,37 +155,42 @@ public class BuildServiceImpl implements BuildService {
 	private String dailyBuildRvfResponseQueue;
 
 	@Autowired
-	private DailyBuildResourceConfig dailyBuildResourceConfig;
-
-	@Autowired
-	private ResourceLoader cloudResourceLoader;
-
-	private ResourceManager dailyBuildResourceManager;
-
-	@Autowired
-	private MessagingHelper messagingHelper;
-
-	@Autowired
-	private ActiveMQTextMessage buildStatusTextMessage;
-
-	@Autowired
-	private BuildStatusTrackerDao statusTrackerDao;
-
-	@Autowired
-	private InputFileService inputFileService;
-
-	@Autowired
-	private ModuleStorageCoordinator moduleStorageCoordinator;
-
-	@Autowired
-	private ReleaseManifestService releaseManifestService;
-
-	@Autowired
-	private PackageTypeService packageTypeService;
-
-	@PostConstruct
-	public void init() {
-		dailyBuildResourceManager = new ResourceManager(dailyBuildResourceConfig, cloudResourceLoader);
+	public BuildServiceImpl(
+			BuildDAO dao,
+			ProductDAO productDAO,
+			PreconditionManager preconditionManager,
+			PostconditionManager postconditionManager,
+			ReadmeGenerator readmeGenerator,
+			SchemaFactory schemaFactory,
+			TransformationService transformationService,
+			PublishService publishService,
+			S3PathHelper pathHelper,
+			DailyBuildResourceConfig dailyBuildResourceConfig,
+			ResourceLoader cloudResourceLoader,
+			MessagingHelper messagingHelper,
+			ActiveMQTextMessage buildStatusTextMessage,
+			BuildStatusTrackerDao statusTrackerDao,
+			InputFileService inputFileService,
+			ModuleStorageCoordinator moduleStorageCoordinator,
+			ReleaseManifestService releaseManifestService,
+			PackageTypeService packageTypeService) {
+		this.dao = dao;
+		this.productDAO = productDAO;
+		this.preconditionManager = preconditionManager;
+		this.postconditionManager = postconditionManager;
+		this.readmeGenerator = readmeGenerator;
+		this.schemaFactory = schemaFactory;
+		this.transformationService = transformationService;
+		this.publishService = publishService;
+		this.pathHelper = pathHelper;
+		this.messagingHelper = messagingHelper;
+		this.buildStatusTextMessage = buildStatusTextMessage;
+		this.statusTrackerDao = statusTrackerDao;
+		this.inputFileService = inputFileService;
+		this.moduleStorageCoordinator = moduleStorageCoordinator;
+		this.releaseManifestService = releaseManifestService;
+		this.packageTypeService = packageTypeService;
+		this.dailyBuildResourceManager = new ResourceManager(dailyBuildResourceConfig, cloudResourceLoader);
 	}
 
 	@Override
