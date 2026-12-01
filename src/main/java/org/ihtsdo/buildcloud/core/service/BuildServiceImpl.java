@@ -91,6 +91,8 @@ public class BuildServiceImpl implements BuildService {
 
 	private static final String STATED_RELATIONSHIP = "_StatedRelationship_";
 	private static final String DELTA_FROM_DATE = "deltaFromDate";
+
+	private static final String PACKAGE_TYPE = "packageType";
 	private static final String DELTA_TO_DATE = "deltaToDate";
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(BuildServiceImpl.class);
@@ -171,6 +173,9 @@ public class BuildServiceImpl implements BuildService {
 
 	@Autowired
 	private ReleaseManifestService releaseManifestService;
+
+	@Autowired
+	private PackageTypeService packageTypeService;
 
 	@PostConstruct
 	public void init() {
@@ -1065,7 +1070,7 @@ public class BuildServiceImpl implements BuildService {
 		return result;
 	}
 
-	private Map<String, Object> getReleasePackageInformationMap(Build build) {
+	private Map<String, Object> getReleasePackageInformationMap(Build build) throws BusinessServiceException {
 		Map<String, Object> result = new LinkedHashMap<>();
 
 		BuildConfiguration buildConfig = build.getConfiguration();
@@ -1082,8 +1087,23 @@ public class BuildServiceImpl implements BuildService {
 					preferredTermMap
 			);
 		}
+		addPackageType(build, result);
 
 		return result;
+	}
+
+	/**
+	 * Adds the package type of the build branch's code system when the code system is on the current naming
+	 * convention. A package type set in the release information fields is kept as it is.
+	 */
+	private void addPackageType(Build build, Map<String, Object> result) throws BusinessServiceException {
+		if (result.get(PACKAGE_TYPE) != null) {
+			return;
+		}
+		BuildConfiguration configuration = build.getConfiguration();
+		String branchPath = StringUtils.hasLength(configuration.getBranchPath()) ? configuration.getBranchPath() : configuration.getDefaultBranchPath();
+		Optional<String> packageType = packageTypeService.getPackageType(branchPath);
+		packageType.ifPresent(type -> result.put(PACKAGE_TYPE, type));
 	}
 
 	private void applyAdditionalReleaseInformation(BuildConfiguration buildConfig,
