@@ -64,6 +64,7 @@ public interface ProductService extends EntityService<Product> {
 	String DERIVATIVE_PRODUCT = "derivativeProduct";
 	String INCLUDE_PRODUCT_NAMESPACE_IN_PACKAGE = "includeProductNamespaceInPackage";
 	String PACKAGE_SIMPLE_REFSETS_INDIVIDUALLY = "packageSimpleRefsetsIndividually";
+	String INCLUDE_PACKAGE_TYPE_IN_FILE_NAMES = "includePackageTypeInFileNames";
 	String PRODUCT_NAME = "productName";
 	String PRODUCT_NAMESPACE = "productNamespace";
 	String EXCLUDED_REFSETS = "excludedRefsets";

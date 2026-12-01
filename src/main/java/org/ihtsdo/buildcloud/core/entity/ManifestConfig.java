@@ -44,6 +44,10 @@ public class ManifestConfig {
 	@Convert(converter = YesNoConverter.class)
 	private boolean packageSimpleRefsetsIndividually;
 
+	@Column(name="include_package_type_in_file_names")
+	@Convert(converter = YesNoConverter.class)
+	private boolean includePackageTypeInFileNames;
+
 	@Column(name="package_effective_time")
 	private Date packageEffectiveTime;
 
@@ -139,6 +143,14 @@ public class ManifestConfig {
 
 	public void setPackageSimpleRefsetsIndividually(boolean packageSimpleRefsetsIndividually) {
 		this.packageSimpleRefsetsIndividually = packageSimpleRefsetsIndividually;
+	}
+
+	public boolean isIncludePackageTypeInFileNames() {
+		return includePackageTypeInFileNames;
+	}
+
+	public void setIncludePackageTypeInFileNames(boolean includePackageTypeInFileNames) {
+		this.includePackageTypeInFileNames = includePackageTypeInFileNames;
 	}
 
 	public String getExcludedRefsets() {

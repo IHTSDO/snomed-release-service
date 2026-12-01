@@ -11,6 +11,9 @@ import org.ihtsdo.buildcloud.core.entity.ReleaseCenter;
 import org.ihtsdo.buildcloud.core.manifest.generation.domain.*;
 import org.ihtsdo.buildcloud.core.service.TermServerService;
 import org.ihtsdo.buildcloud.core.service.build.RF2Constants;
+import org.ihtsdo.otf.naming.NamingConvention;
+import org.ihtsdo.otf.naming.NamingConventions;
+import org.ihtsdo.otf.naming.PackageType;
 import org.ihtsdo.otf.rest.client.RestClientException;
 import org.ihtsdo.otf.rest.client.terminologyserver.Page;
 import org.ihtsdo.otf.rest.client.terminologyserver.pojo.CodeSystem;
@@ -100,9 +103,11 @@ public class ReleaseManifestService {
         final boolean justPackage = configuration.isJustPackage();
         boolean validReleaseAdditionalInformationFields = validateReleaseAdditionalInformationFields(configuration.getAdditionalReleaseInformationFields());
 
-        ManifestFilenameContext filenameContext = new ManifestFilenameContext(effectiveTime, manifestConfig.getProductNamespace(), betaRelease, isDailyBuild, manifestConfig.isDerivativeProduct());
-        InitialManifest initial = createInitialManifest(manifestConfig, filenameContext, isDailyBuild, betaRelease, justPackage, validReleaseAdditionalInformationFields);
         CodeSystem codeSystem = resolveCodeSystem(releaseCenterKey);
+        NamingConvention namingConvention = NamingConvention.fromLegacyFlag(codeSystem.isLegacyNamingConvention());
+        ManifestFilenameContext filenameContext = new ManifestFilenameContext(effectiveTime, manifestConfig.getProductNamespace(), betaRelease, isDailyBuild,
+                manifestConfig.isDerivativeProduct(), namingConvention, getPackageTypeTag(manifestConfig, codeSystem, namingConvention));
+        InitialManifest initial = createInitialManifest(manifestConfig, filenameContext, isDailyBuild, betaRelease, justPackage, validReleaseAdditionalInformationFields);
         addCoreComponents(codeSystem, initial.terminologyFolder(), filenameContext);
 
         Map<String, ConceptMiniPojo> refsets = new HashMap<>(termServerService.getRefsetsWithTypeInformation(branchPath, null));
@@ -184,6 +189,26 @@ public class ReleaseManifestService {
         terminologyFolder.getOrAddFile(getCoreComponentFilename(filenameContext, "Concept", ""));
 
         return new InitialManifest(manifest, rootFolder, contentFolder, terminologyFolder);
+    }
+
+    /**
+     * The package type tag to add directly after the content type in RF2 file names. The tag is only added when the
+     * manifest configuration asks for it, the code system is not on the legacy naming convention and the code system
+     * has a package type.
+     */
+    private static String getPackageTypeTag(ManifestConfig manifestConfig, CodeSystem codeSystem, NamingConvention namingConvention) throws BadConfigurationException {
+        if (!manifestConfig.isIncludePackageTypeInFileNames() || namingConvention == NamingConvention.LEGACY) {
+            return "";
+        }
+        String packageType = codeSystem.getPackageType();
+        if (!StringUtils.hasText(packageType)) {
+            return "";
+        }
+        return Arrays.stream(PackageType.values())
+                .filter(type -> type.getTag().equalsIgnoreCase(packageType.trim()) || type.name().equalsIgnoreCase(packageType.trim()))
+                .map(PackageType::getTag)
+                .findFirst()
+                .orElseThrow(() -> new BadConfigurationException(format("Unknown package type %s for code system %s.", packageType, codeSystem.getShortName())));
     }
 
     private CodeSystem resolveCodeSystem(String releaseCenterKey) throws BusinessServiceException {
@@ -393,23 +418,37 @@ public class ReleaseManifestService {
 
     private String getCoreComponentFilename(ManifestFilenameContext ctx, String exportName, String langPostfix) {
         if (ctx.isDerivative()) {
-            return format("%ssct2_%s_%s%s%s_%s_%s.txt", ctx.betaRelease() ? "x" : "", exportName, ctx.productNamespace(), ctx.isDailyBuild() ? RF2Constants.DELTA : RF2Constants.SNAPSHOT, langPostfix, RF2Constants.INT, ctx.effectiveTime());
+            return format("%ssct2_%s%s_%s%s%s_%s_%s.txt", ctx.betaRelease() ? "x" : "", exportName, ctx.packageTypeTag(), ctx.productNamespace(), ctx.isDailyBuild() ? RF2Constants.DELTA : RF2Constants.SNAPSHOT, langPostfix, RF2Constants.INT, ctx.effectiveTime());
         }
-        return format("%ssct2_%s_%s%s_%s_%s.txt", ctx.betaRelease() ? "x" : "", exportName, ctx.isDailyBuild() ? RF2Constants.DELTA : RF2Constants.SNAPSHOT, langPostfix, ctx.productNamespace(), ctx.effectiveTime());
+        return format("%ssct2_%s%s_%s%s_%s_%s.txt", ctx.betaRelease() ? "x" : "", exportName, ctx.packageTypeTag(), ctx.isDailyBuild() ? RF2Constants.DELTA : RF2Constants.SNAPSHOT, langPostfix, ctx.productNamespace(), ctx.effectiveTime());
     }
 
-    private String getRefsetFilename(ManifestFilenameContext ctx, String exportName, String languageCode, String fieldTypes) {
+    private String getRefsetFilename(ManifestFilenameContext ctx, String refsetExportName, String languageCode, String fieldTypes) {
         String prefix = "der2";
-        if ("OWLExpression".equals(exportName)) {
+        if ("OWLExpression".equals(refsetExportName)) {
             prefix = "sct2";
         }
+        String exportName = getContentSubTypeSummary(ctx, refsetExportName);
         if (ctx.isDerivative()) {
-            return format("%s%s_%sRefset_%s%s%s%s_%s_%s.txt", ctx.betaRelease() ? "x" : "", prefix, fieldTypes, ctx.productNamespace(), exportName, ctx.isDailyBuild() ? RF2Constants.DELTA : RF2Constants.SNAPSHOT, languageCode, RF2Constants.INT, ctx.effectiveTime());
+            return format("%s%s_%sRefset%s_%s%s%s%s_%s_%s.txt", ctx.betaRelease() ? "x" : "", prefix, fieldTypes, ctx.packageTypeTag(), ctx.productNamespace(), exportName, ctx.isDailyBuild() ? RF2Constants.DELTA : RF2Constants.SNAPSHOT, languageCode, RF2Constants.INT, ctx.effectiveTime());
         }
-        return format("%s%s_%sRefset_%s%s%s_%s_%s.txt", ctx.betaRelease() ? "x" : "", prefix, fieldTypes, exportName, ctx.isDailyBuild() ? RF2Constants.DELTA : RF2Constants.SNAPSHOT, languageCode, ctx.productNamespace(), ctx.effectiveTime());
+        return format("%s%s_%sRefset%s_%s%s%s_%s_%s.txt", ctx.betaRelease() ? "x" : "", prefix, fieldTypes, ctx.packageTypeTag(), exportName, ctx.isDailyBuild() ? RF2Constants.DELTA : RF2Constants.SNAPSHOT, languageCode, ctx.productNamespace(), ctx.effectiveTime());
     }
 
-    private record ManifestFilenameContext(String effectiveTime, String productNamespace, boolean betaRelease, boolean isDailyBuild, boolean isDerivative) {
+    /**
+     * The refset name used in the file's content sub type. Code systems on the current naming convention use the renamed
+     * refset files, e.g. {@code AssociationReference} becomes {@code Association} and {@code 12345SimpleRefset} becomes
+     * {@code 12345Simple}; code systems on the legacy convention keep the name unchanged.
+     */
+    private static String getContentSubTypeSummary(ManifestFilenameContext ctx, String exportName) {
+        if (ctx.namingConvention() == NamingConvention.CURRENT) {
+            return NamingConventions.convertContentSubTypeSummary(exportName, NamingConvention.CURRENT);
+        }
+        return exportName;
+    }
+
+    private record ManifestFilenameContext(String effectiveTime, String productNamespace, boolean betaRelease, boolean isDailyBuild, boolean isDerivative,
+                                           NamingConvention namingConvention, String packageTypeTag) {
     }
 
     private record RefsetAdditionParams(
