@@ -104,13 +104,17 @@ public class AutomatedTestServiceImpl implements AutomatedTestService {
 				final String productKey = product.getBusinessKey();
 				List<String> paths = regressionTestReportDAO.listBuildComparisonReportPaths(releaseCenterKey, productKey);
 				paths.forEach(path -> {
+					if (!StringUtils.hasText(path) || !path.endsWith(".json")) {
+						return;
+					}
+					final String compareId = path.substring(0, path.length() - ".json".length());
 					try {
-						BuildComparisonReport buildComparisonReport = regressionTestReportDAO.getBuildComparisonReport(releaseCenterKey, productKey, path.replace(".json", ""));
+						BuildComparisonReport buildComparisonReport = regressionTestReportDAO.getBuildComparisonReport(releaseCenterKey, productKey, compareId);
 						if (buildComparisonReport != null) {
 							reports.add(buildComparisonReport);
 						}
 					} catch (IOException | JacksonException e) {
-						LOGGER.error(e.getMessage(), e);
+						LOGGER.error("Failed to read build comparison report {} for {}/{}", path, releaseCenterKey, productKey, e);
 					}
 				});
 			});

@@ -34,7 +34,7 @@ public class ReleasePackageComparison extends ComponentComparison {
     private static final Logger LOGGER = LoggerFactory.getLogger(ReleasePackageComparison.class);
 
     public enum PackageTestName {
-        FILE_CONTENT("File content"), PACKAGE_FILE("Package file");
+        FILE_CONTENT("File content");
 
         private final String label;
 
@@ -80,17 +80,26 @@ public class ReleasePackageComparison extends ComponentComparison {
         File leftDir = null;
         File rightDir = null;
         try {
+            String loadError = null;
             try {
                 leftReleasePackage = getReleaseFile(leftBuild);
             } catch (Exception e) {
-                LOGGER.error(e.getMessage(), e);
+                LOGGER.error("Failed to load release package for build {}", leftBuild.getId(), e);
+                if (!MissingComparisonReport.isNotFound(e)) {
+                    loadError = e.getMessage();
+                }
             }
             try {
                 rightReleasePackage = getReleaseFile(rightBuild);
             } catch (Exception e) {
-                LOGGER.error(e.getMessage(), e);
+                LOGGER.error("Failed to load release package for build {}", rightBuild.getId(), e);
+                if (!MissingComparisonReport.isNotFound(e)) {
+                    loadError = loadError == null ? e.getMessage() : loadError + "; " + e.getMessage();
+                }
             }
-            if (leftReleasePackage != null && rightReleasePackage != null) {
+            if (loadError != null) {
+                fail(MissingComparisonReport.failure("release package results", loadError));
+            } else if (leftReleasePackage != null && rightReleasePackage != null) {
                 leftDir = Files.createTempDirectory("left-package-temp").toFile();
                 rightDir = Files.createTempDirectory("right-package-temp").toFile();
                 unzipFlat(leftReleasePackage, leftDir);
@@ -103,16 +112,9 @@ public class ReleasePackageComparison extends ComponentComparison {
                     pass();
                 }
             } else {
-                if ((leftReleasePackage == null && rightReleasePackage != null)
-                    || (leftReleasePackage != null && rightReleasePackage == null)) {
-                    DefaultComponentComparisonReport dto = new DefaultComponentComparisonReport();
-                    dto.setName(PackageTestName.PACKAGE_FILE.name());
-                    dto.setStatus(BuildComparisonManager.ComparisonState.NOT_FOUND.name());
-                    dto.setExpected(leftReleasePackage != null ? getReleaseFileName(leftBuild) : null);
-                    dto.setActual(rightReleasePackage != null ? getReleaseFileName(rightBuild) : null);
-                    result.add(dto);
-                    fail(result);
-                }
+                String missing = MissingComparisonReport.missingBuildIds(leftBuild.getId(), leftReleasePackage == null,
+                        rightBuild.getId(), rightReleasePackage == null);
+                fail(MissingComparisonReport.failure("release package results", "Release file not found: " + missing));
             }
         } finally {
             if (leftReleasePackage != null) FileUtils.forceDelete(leftReleasePackage);
@@ -156,7 +158,7 @@ public class ReleasePackageComparison extends ComponentComparison {
                 DefaultComponentComparisonReport dto = new DefaultComponentComparisonReport();
                 dto.setName(PackageTestName.FILE_CONTENT.name());
                 dto.setStatus(BuildComparisonManager.ComparisonState.ADD_NEW.name());
-                dto.setExpected(leftFile.getName());
+                dto.setActual(rightFile.getName());
                 result.add(dto);
             }
         }
@@ -235,29 +237,5 @@ public class ReleasePackageComparison extends ComponentComparison {
         }
 
         throw new ResourceNotFoundException("Release file not found for build " + build.getId());
-    }
-
-    private String getReleaseFileName(Build build) {
-        Build found = buildDAO.find(build.getReleaseCenterKey(), build.getProductKey(), build.getId(), false, false, false, null);
-        if (found != null) {
-            // Trying to find the output files from build folder
-            List<String> outputFiles = buildDAO.listOutputFilePaths(build);
-            return outputFiles.stream().filter(path -> path.endsWith(".zip")).findAny().orElse(null);
-        } else {
-            // Trying to find  the output files from published folder
-            Map<String, String> publishedBuildPathMap = publishService.getPublishedBuildPathMap(build.getReleaseCenterKey(), build.getProductKey());
-            if (publishedBuildPathMap.containsKey(build.getId())) {
-                List<String> outputFiles;
-
-                String absoluteBuildPath = publishedBuildPathMap.get(build.getId());
-                String sourceBuildPath = absoluteBuildPath.substring(absoluteBuildPath.indexOf(S3PathHelper.SEPARATOR) + 1);
-                String sourceBucketName = absoluteBuildPath.substring(0, absoluteBuildPath.indexOf(S3PathHelper.SEPARATOR));
-                outputFiles = buildDAO.listOutputFilePaths(sourceBucketName, sourceBuildPath + S3PathHelper.OUTPUT_FILES);
-
-                return outputFiles.stream().filter(path -> path.endsWith(".zip")).findAny().orElse(null);
-            }
-        }
-
-        return null;
     }
 }

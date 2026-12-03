@@ -12,12 +12,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.util.CollectionUtils;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 @Service
 public class PreConditionCheckComparison extends ComponentComparison {
@@ -52,71 +50,18 @@ public class PreConditionCheckComparison extends ComponentComparison {
     @Override
     public void findDiff(Build leftBuild, Build rightBuild) {
         List<DefaultComponentComparisonReport> reports = new ArrayList<>();
-        List<PreConditionCheckReport> leftReport = null;
-        List<PreConditionCheckReport> rightReport = null;
-        try {
-            leftReport = getPreConditionCheckReport(leftBuild);
-        } catch (Exception e) {
-            LOGGER.error(e.getMessage(), e);
+        MissingComparisonReport.Sides<PreConditionCheckReport> loaded = MissingComparisonReport.loadBoth(
+                "pre-condition results", "Pre-condition report not found: ", leftBuild, rightBuild, this::getPreConditionCheckReport, LOGGER);
+        if (loaded.failure() != null) {
+            fail(loaded.failure());
+            return;
         }
-        try {
-            rightReport = getPreConditionCheckReport(rightBuild);
-        } catch (Exception e) {
-            LOGGER.error(e.getMessage(), e);
-        }
-        if (!CollectionUtils.isEmpty(leftReport) && !CollectionUtils.isEmpty(rightReport)) {
-            List<String> leftCheckNames = leftReport.stream().map(PreConditionCheckReport::getPreConditionCheckName).toList();
-            List<String> rightCheckNames = rightReport.stream().map(PreConditionCheckReport::getPreConditionCheckName).toList();
-            List<PreConditionCheckReport> deletedItems = leftReport.stream().filter(item -> !rightCheckNames.contains(item.getPreConditionCheckName())).toList();
-            deletedItems.forEach(item -> {
-                DefaultComponentComparisonReport dto = new DefaultComponentComparisonReport();
-                dto.setName(item.getPreConditionCheckName());
-                dto.setStatus(BuildComparisonManager.ComparisonState.DELETED.name());
-                dto.setExpected(item);
-                dto.setActual(null);
-                reports.add(dto);
-            });
-
-            List<PreConditionCheckReport> newItems = rightReport.stream().filter(item -> !leftCheckNames.contains(item.getPreConditionCheckName())).toList();
-            newItems.forEach(item -> {
-                DefaultComponentComparisonReport dto = new DefaultComponentComparisonReport();
-                dto.setName(item.getPreConditionCheckName());
-                dto.setStatus(BuildComparisonManager.ComparisonState.ADD_NEW.name());
-                dto.setExpected(null);
-                dto.setActual(item);
-                reports.add(dto);
-            });
-
-            for (PreConditionCheckReport leftItem : leftReport) {
-                for (PreConditionCheckReport rightItem : rightReport) {
-                    if (leftItem.getPreConditionCheckName().equals(rightItem.getPreConditionCheckName())) {
-                        if (!leftItem.getResult().equals(rightItem.getResult()) || !leftItem.getMessage().equals(rightItem.getMessage())) {
-                            DefaultComponentComparisonReport dto = new DefaultComponentComparisonReport();
-                            dto.setName(rightItem.getPreConditionCheckName());
-                            dto.setStatus(BuildComparisonManager.ComparisonState.RESULT_MISMATCH.name());
-                            dto.setExpected(leftItem.getResult());
-                            dto.setActual(rightItem.getResult());
-                            reports.add(dto);
-                        }
-                    }
-                }
-            }
-            if (reports.size() > 0) {
-                fail(reports);
-            } else {
-                pass();
-            }
+        ConditionCheckDiff.addDifferences(reports, loaded.left(), loaded.right(),
+                PreConditionCheckReport::getPreConditionCheckName, PreConditionCheckReport::getResult, PreConditionCheckReport::getMessage);
+        if (!reports.isEmpty()) {
+            fail(reports);
         } else {
-            if ((!CollectionUtils.isEmpty(leftReport) && CollectionUtils.isEmpty(rightReport))
-                || (CollectionUtils.isEmpty(leftReport) && !CollectionUtils.isEmpty(rightReport))) {
-                DefaultComponentComparisonReport dto = new DefaultComponentComparisonReport();
-                dto.setName("Report File");
-                dto.setStatus(BuildComparisonManager.ComparisonState.NOT_FOUND.name());
-                dto.setExpected(!CollectionUtils.isEmpty(leftReport) ? leftReport : null);
-                dto.setActual(!CollectionUtils.isEmpty(rightReport) ? rightReport : null);
-                reports.add(dto);
-                fail(reports);
-            }
+            pass();
         }
     }
 
@@ -126,22 +71,14 @@ public class PreConditionCheckComparison extends ComponentComparison {
     }
 
     private List<PreConditionCheckReport> getPreConditionCheckReport(Build build) throws IOException {
-        List<PreConditionCheckReport> report = new ArrayList<>();
         Build found = buildDAO.find(build.getReleaseCenterKey(), build.getProductKey(), build.getId(), false, false, false, null);
         if (found != null) {
-            // Trying to find the report file from build folder
-            report = buildDAO.getPreConditionCheckReport(build);
-        } else {
-            // Trying to find the report file from published folder
-            Map<String, String> publishedBuildPathMap = publishService.getPublishedBuildPathMap(build.getReleaseCenterKey(), build.getProductKey());
-            if (publishedBuildPathMap.containsKey(build.getId())) {
-                String absoluteBuildPath = publishedBuildPathMap.get(build.getId());
-                String sourceBuildPath = absoluteBuildPath.substring(absoluteBuildPath.indexOf(S3PathHelper.SEPARATOR) + 1);
-                String sourceBucketName = absoluteBuildPath.substring(0, absoluteBuildPath.indexOf(S3PathHelper.SEPARATOR));
-                report = buildDAO.getPreConditionCheckReport(sourceBucketName, sourceBuildPath + S3PathHelper.PRE_CONDITION_CHECKS_REPORT);
-            }
+            return buildDAO.getPreConditionCheckReport(build);
         }
-
-        return report;
+        PublishedBuildLocation published = PublishedBuildLocation.find(publishService, build);
+        if (published == null) {
+            return new ArrayList<>();
+        }
+        return buildDAO.getPreConditionCheckReport(published.bucketName, published.buildPath + S3PathHelper.PRE_CONDITION_CHECKS_REPORT);
     }
 }

@@ -7,10 +7,13 @@ import org.ihtsdo.buildcloud.core.service.build.compare.BuildComparisonReport;
 import org.ihtsdo.buildcloud.core.service.build.compare.FileDiffReport;
 import org.ihtsdo.otf.dao.s3.S3Client;
 import org.ihtsdo.otf.dao.s3.helper.FileHelper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.FileCopyUtils;
+import org.springframework.util.StringUtils;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import tools.jackson.core.JsonEncoding;
 import tools.jackson.core.JsonGenerator;
@@ -31,6 +34,8 @@ import java.util.Set;
 
 @Service
 public class RegressionTestReportDAOImpl implements RegressionTestReportDAO {
+
+	private static final Logger LOGGER = LoggerFactory.getLogger(RegressionTestReportDAOImpl.class);
 
 	private final FileHelper srsFileHelper;
 
@@ -70,13 +75,17 @@ public class RegressionTestReportDAOImpl implements RegressionTestReportDAO {
 	public List<String> listBuildComparisonReportPaths(String releaseCenterKey, String productKey) {
 		final String reportPath = pathHelper.getBuildComparisonReportPath(releaseCenterKey, productKey, null);
 		final String legacyReportPath = pathHelper.getLegacyBuildComparisonReportPath(releaseCenterKey, productKey, null);
-		Set<String> allPaths = new LinkedHashSet<>(srsFileHelper.listFiles(reportPath));
-		allPaths.addAll(srsFileHelper.listFiles(legacyReportPath));
+		Set<String> allPaths = new LinkedHashSet<>();
+		addReportFileNames(allPaths, srsFileHelper.listFiles(reportPath));
+		addReportFileNames(allPaths, srsFileHelper.listFiles(legacyReportPath));
 		return new ArrayList<>(allPaths);
 	}
 
 	@Override
 	public BuildComparisonReport getBuildComparisonReport(String releaseCenterKey, String productKey, String compareId) throws IOException {
+		if (!StringUtils.hasText(compareId)) {
+			return null;
+		}
 		String filePath = pathHelper.getBuildComparisonReportPath(releaseCenterKey, productKey, compareId);
 		BuildComparisonReport report = getBuildComparisonReportAtPath(filePath);
 		if (report != null) {
@@ -123,6 +132,10 @@ public class RegressionTestReportDAOImpl implements RegressionTestReportDAO {
 		try (final InputStream s3Object = s3Client.getObject(buildBucketName, filePath)) {
 			if (s3Object != null) {
 				final String reportJson = FileCopyUtils.copyToString(new InputStreamReader(s3Object, RF2Constants.UTF_8));
+				if (!StringUtils.hasText(reportJson)) {
+					LOGGER.warn("Skipping empty build comparison report at {}", filePath);
+					return null;
+				}
 				try (JsonParser jsonParser = objectMapper.createParser(reportJson)) {
 					return jsonParser.readValueAs(BuildComparisonReport.class);
 				}
@@ -140,6 +153,10 @@ public class RegressionTestReportDAOImpl implements RegressionTestReportDAO {
 		try (final InputStream s3Object = s3Client.getObject(buildBucketName, filePath)) {
 			if (s3Object != null) {
 				final String reportJson = FileCopyUtils.copyToString(new InputStreamReader(s3Object, RF2Constants.UTF_8));
+				if (!StringUtils.hasText(reportJson)) {
+					LOGGER.warn("Skipping empty file comparison report at {}", filePath);
+					return null;
+				}
 				try (JsonParser jsonParser = objectMapper.createParser(reportJson)) {
 					return jsonParser.readValueAs(FileDiffReport.class);
 				}
@@ -151,6 +168,19 @@ public class RegressionTestReportDAOImpl implements RegressionTestReportDAO {
 			throw e;
 		}
 		return null;
+	}
+
+	/**
+	 * Skip S3 folder placeholders. Their relative name is blank, and reading that 0-byte key
+	 * throws "Unexpected end-of-input" for {@code BuildComparisonReport}. Report keys may contain
+	 * '/' (for example a leading slash or an extra folder), so those names are kept.
+	 */
+	private static void addReportFileNames(Set<String> allPaths, List<String> paths) {
+		for (String path : paths) {
+			if (StringUtils.hasText(path) && path.endsWith(".json") && path.length() > ".json".length()) {
+				allPaths.add(path);
+			}
+		}
 	}
 
 	private File toJson(final Object obj) throws IOException {

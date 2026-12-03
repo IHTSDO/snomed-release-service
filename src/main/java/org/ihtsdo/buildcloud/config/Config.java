@@ -48,6 +48,7 @@ import software.amazon.awssdk.regions.providers.DefaultAwsRegionProviderChain;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -81,6 +82,9 @@ public abstract class Config extends BaseConfiguration {
 				// expose a final Map/Collection field only via its getter, relying on deserialization
 				// populating that existing instance in place rather than via a setter.
 				.enable(MapperFeature.USE_GETTERS_AS_SETTERS)
+				// Jackson 3 defaults this to false (Jackson 2 defaulted to true). Date and timestamp
+				// fields were serialized as epoch millis; without this they become ISO-8601 strings.
+				.enable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
 				// Jackson 3 defaults this to true (Jackson 2 defaulted to false), which would reorder every
 				// JSON response's fields alphabetically. Disabled to preserve declaration-order output for
 				// existing API consumers.

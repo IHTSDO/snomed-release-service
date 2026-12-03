@@ -1,5 +1,7 @@
 package org.ihtsdo.buildcloud.core.entity;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+
 /**
  * A status report of post-condition checks for all packages in an execution.
  * <p>
@@ -18,6 +20,14 @@ public class PostConditionCheckReport {
         @Override
         public String toString() {
             return this.value;
+        }
+
+        /**
+         * Stored reports use either the enum name ({@code FAILED}) or {@link #toString()} ({@code Failed}).
+         */
+        @JsonCreator
+        public static State fromJson(String raw) {
+            return StoredCheckState.fromJson(raw, values(), State::toString, "post-condition");
         }
     }
 

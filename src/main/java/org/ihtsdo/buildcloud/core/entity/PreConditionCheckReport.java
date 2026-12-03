@@ -1,4 +1,7 @@
 package org.ihtsdo.buildcloud.core.entity;
+
+import com.fasterxml.jackson.annotation.JsonCreator;
+
 /**
  * A status report of pre-condition checks for all packages in an excecution.
  *
@@ -14,6 +17,14 @@ public class PreConditionCheckReport {
 	@Override
 	public String toString() {
 		return this.value;
+	}
+
+	/**
+	 * Stored reports use either the enum name ({@code PASS}) or {@link #toString()} ({@code Pass}).
+	 */
+	@JsonCreator
+	public static State fromJson(String raw) {
+		return StoredCheckState.fromJson(raw, values(), State::toString, "pre-condition");
 	}
 }
     private String preConditionCheckName;
