@@ -14,6 +14,7 @@ import org.ihtsdo.buildcloud.core.entity.BuildConfiguration;
 import org.ihtsdo.buildcloud.core.manifest.ListingType;
 import org.ihtsdo.buildcloud.core.service.build.RF2Constants;
 import org.ihtsdo.buildcloud.core.service.helper.ManifestXmlFileParser;
+import org.ihtsdo.buildcloud.core.service.validation.ReleaseNamingValidator;
 import org.ihtsdo.otf.rest.exception.ResourceNotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -36,8 +37,8 @@ import org.springframework.stereotype.Service;
 public class InputFilesExistenceCheck extends PreconditionCheck {
 
 	private static final String MISSING_RELATIONSHIP_FILE = "No relationship file is found in the input file directory.";
-	private static final String STATED_RELATIONSHIP = "_StatedRelationship_";
-	private static final String RELATIONSHIP = "_Relationship_";
+	private static final String STATED_RELATIONSHIP = "StatedRelationship";
+	private static final String RELATIONSHIP = "Relationship";
 	private static final String ERROR_MSG = "The input files directory doesn't contain the following files required by the manifest.xml: ";
 	@Autowired
 	private BuildDAO buildDAO;
@@ -85,7 +86,7 @@ public class InputFilesExistenceCheck extends PreconditionCheck {
 			if (!justPackage) {
 				boolean isRelationshipFilePresent = false;
 				for ( final String name : inputfilesList) {
-                    if (name.contains(RELATIONSHIP)) {
+                    if (isContentType(name, RELATIONSHIP)) {
                         isRelationshipFilePresent = true;
                         break;
                     }
@@ -111,6 +112,15 @@ public class InputFilesExistenceCheck extends PreconditionCheck {
 		}
 	}
 
+	/**
+	 * Whether the file has the content type, with or without a package type tag, e.g. both
+	 * {@code sct2_Relationship_Delta_INT_20270131.txt} and {@code sct2_RelationshipEdition_Delta_INT_20270131.txt}
+	 * are relationship files.
+	 */
+	private static boolean isContentType(String fileName, String contentType) {
+		return ReleaseNamingValidator.getContentType(fileName).filter(contentType::equals).isPresent();
+	}
+
 	private Set<String> resolveExpectedFilesByManifest(final boolean isBeta, final boolean isJustPackaging, final ListingType listingType) {
 		final Set<String> filesExpected = new HashSet<>();
 		boolean isFirstReadmeFound = false;
@@ -132,7 +142,7 @@ public class InputFilesExistenceCheck extends PreconditionCheck {
 				//ignore the release file
 				continue;
 			}
-			if (fileName.contains(STATED_RELATIONSHIP) || fileName.contains(RELATIONSHIP) ) {
+			if (isContentType(fileName, STATED_RELATIONSHIP) || isContentType(fileName, RELATIONSHIP)) {
 				continue;
 			}
 			if (!isJustPackaging) {

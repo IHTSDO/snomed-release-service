@@ -129,7 +129,7 @@ public class BuildServiceImpl implements BuildService {
 
 	private final ReleaseManifestService releaseManifestService;
 
-	private final PackageTypeService packageTypeService;
+	private final CodeSystemNamingService codeSystemNamingService;
 
 	private final ResourceManager dailyBuildResourceManager;
 
@@ -173,7 +173,7 @@ public class BuildServiceImpl implements BuildService {
 			InputFileService inputFileService,
 			ModuleStorageCoordinator moduleStorageCoordinator,
 			ReleaseManifestService releaseManifestService,
-			PackageTypeService packageTypeService) {
+			CodeSystemNamingService codeSystemNamingService) {
 		this.dao = dao;
 		this.productDAO = productDAO;
 		this.preconditionManager = preconditionManager;
@@ -189,7 +189,7 @@ public class BuildServiceImpl implements BuildService {
 		this.inputFileService = inputFileService;
 		this.moduleStorageCoordinator = moduleStorageCoordinator;
 		this.releaseManifestService = releaseManifestService;
-		this.packageTypeService = packageTypeService;
+		this.codeSystemNamingService = codeSystemNamingService;
 		this.dailyBuildResourceManager = new ResourceManager(dailyBuildResourceConfig, cloudResourceLoader);
 	}
 
@@ -1113,7 +1113,7 @@ public class BuildServiceImpl implements BuildService {
 		}
 		BuildConfiguration configuration = build.getConfiguration();
 		String branchPath = StringUtils.hasLength(configuration.getBranchPath()) ? configuration.getBranchPath() : configuration.getDefaultBranchPath();
-		Optional<String> packageType = packageTypeService.getPackageType(branchPath);
+		Optional<String> packageType = codeSystemNamingService.getPackageType(branchPath);
 		packageType.ifPresent(type -> result.put(PACKAGE_TYPE, type));
 	}
 

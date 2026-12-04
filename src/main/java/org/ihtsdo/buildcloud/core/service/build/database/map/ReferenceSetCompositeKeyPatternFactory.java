@@ -18,6 +18,10 @@ import org.slf4j.LoggerFactory;
 public class ReferenceSetCompositeKeyPatternFactory {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(ReferenceSetCompositeKeyPatternFactory.class);
+	private static final String ASSOCIATION = "Association";
+	private static final String REFSET = "Refset";
+	private static final List<String> RELEASE_TYPES = List.of("Full", "Snapshot", "Delta");
+	private static final List<String> PACKAGE_TYPE_TAGS = List.of("Edition", "Extension", "Derivative");
 	private final Map<String, List<Integer>> customRefsetCompositeKeys;
 	
 	public ReferenceSetCompositeKeyPatternFactory(final Map<String, List<Integer>> customRefsetCompositeKeyMap) {
@@ -42,7 +46,7 @@ public class ReferenceSetCompositeKeyPatternFactory {
 				// Reference Set Descriptor - need the attributeOrder to make the row unique
 				fieldIndexes.add(5);
 				fieldIndexes.add(8);
-			} else if (fileName.contains(RF2Constants.SIMPLE_MAP_FILE_IDENTIFIER) || fileName.contains(RF2Constants.ASSOCIATION_REFERENCE_FILE_IDENTIFIER)) {
+			} else if (fileName.contains(RF2Constants.SIMPLE_MAP_FILE_IDENTIFIER) || isAssociationFile(fileName)) {
 				fieldIndexes.add(5);
 				fieldIndexes.add(6);
 			} else if (fileName.contains(RF2Constants.MODULE_DEPENDENCY_FILE_IDENTIFIER)) {
@@ -87,5 +91,46 @@ public class ReferenceSetCompositeKeyPatternFactory {
 
 		LOGGER.info("Reference Set {} in {} using {} composite key with fields {}, pattern {}", refsetId, tableSchema.getFilename(), customCompositeKey ? "custom" : "standard", fieldNames, patternString);
 		return Pattern.compile(patternString.toString());
+	}
+
+	/**
+	 * Whether the file holds association refset members, whose rows are only unique with the target component.
+	 * Legacy file names call the refset {@code AssociationReference}; the current naming convention calls it
+	 * {@code Association}, and the package type tag, when present, follows the content type,
+	 * e.g. {@code der2_cRefsetEdition_AssociationSnapshot_INT_20270701.txt}.
+	 */
+	static boolean isAssociationFile(final String fileName) {
+		if (fileName.contains(RF2Constants.ASSOCIATION_REFERENCE_FILE_IDENTIFIER)) {
+			return true;
+		}
+		final String summary = getRefsetContentSubTypeSummary(fileName);
+		return summary != null && summary.endsWith(ASSOCIATION);
+	}
+
+	/**
+	 * @return the refset name part of a refset file's content sub type, without the release type and language code,
+	 * e.g. {@code Association} for {@code der2_cRefsetEdition_AssociationSnapshot_INT_20270701.txt};
+	 * null if the file is not a refset file
+	 */
+	private static String getRefsetContentSubTypeSummary(final String fileName) {
+		final String[] elements = fileName.substring(fileName.lastIndexOf('/') + 1).split("_");
+		if (elements.length < 3 || !removeSuffix(elements[1], PACKAGE_TYPE_TAGS).endsWith(REFSET)) {
+			return null;
+		}
+		String summary = elements[2];
+		final int languageCodeStart = summary.indexOf('-');
+		if (languageCodeStart >= 0) {
+			summary = summary.substring(0, languageCodeStart);
+		}
+		return removeSuffix(summary, RELEASE_TYPES);
+	}
+
+	private static String removeSuffix(final String value, final List<String> suffixes) {
+		for (final String suffix : suffixes) {
+			if (value.endsWith(suffix)) {
+				return value.substring(0, value.length() - suffix.length());
+			}
+		}
+		return value;
 	}
 }

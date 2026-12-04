@@ -6,6 +6,7 @@ import org.ihtsdo.buildcloud.core.dao.BuildDAO;
 import org.ihtsdo.buildcloud.core.entity.Build;
 import org.ihtsdo.buildcloud.core.service.build.RF2Constants;
 import org.ihtsdo.buildcloud.core.service.classifier.ClassificationServiceRestClient;
+import org.ihtsdo.otf.naming.PackageType;
 import org.ihtsdo.otf.rest.exception.BusinessServiceException;
 import org.ihtsdo.otf.rest.exception.ProcessingException;
 import org.ihtsdo.otf.utils.ZipFileUtils;
@@ -20,7 +21,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
+import java.util.Arrays;
 import java.util.List;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 public class RF2ClassificationService {
@@ -31,20 +36,25 @@ public class RF2ClassificationService {
 	@Autowired
 	private BuildDAO buildDAO;
 
-	private static final String OWL_REFSET_FILE_PATTERN = ".*_sRefset_.*OWL.*";
+	/** The optional package type tag that the current naming convention appends to the content type, e.g. ConceptEdition. */
+	private static final String PACKAGE_TYPE_TAG = Arrays.stream(PackageType.values())
+			.map(PackageType::getTag)
+			.collect(Collectors.joining("|", "(?:", ")?"));
 
-	private static final String MDOULE_DEPENDENCY_FILE_PATTERN = ".*_ssRefset_.*ModuleDependency.*Delta.*";
+	private static final Pattern OWL_REFSET_FILE_PATTERN = Pattern.compile(".*_sRefset" + PACKAGE_TYPE_TAG + "_.*OWL.*");
 
-	private static final String MRCM_ATTRIBUTE_DOMAIN_DELTA = ".*_cissccRefset_.*MRCMAttributeDomainDelta";
+	private static final Pattern MODULE_DEPENDENCY_FILE_PATTERN = Pattern.compile(".*_ssRefset" + PACKAGE_TYPE_TAG + "_.*ModuleDependency.*Delta.*");
 
-	private static final String CONCEPT_PATTERN = ".*_Concept_.*Delta.*";
+	private static final Pattern MRCM_ATTRIBUTE_DOMAIN_DELTA_PATTERN = Pattern.compile(".*_cissccRefset" + PACKAGE_TYPE_TAG + "_.*MRCMAttributeDomainDelta.*");
 
-	// sct2_RelationshipConcreteValues_Delta or sct2_Relationship_Delta
-	private static final String RELATIONSHIP_PATTERN = ".*_Relationship.*Delta.*";
+	private static final Pattern CONCEPT_PATTERN = Pattern.compile(".*_Concept" + PACKAGE_TYPE_TAG + "_.*Delta.*");
 
-	private static final String STATED_RELATIONSHIP_PATTERN = ".*_StatedRelationship_.*Delta.*";
+	// sct2_RelationshipConcreteValues_Delta or sct2_Relationship_Delta, with or without a package type tag
+	private static final Pattern RELATIONSHIP_PATTERN = Pattern.compile(".*_Relationship.*Delta.*");
 
-	private static final String REFSET = "Refset_";
+	private static final Pattern STATED_RELATIONSHIP_PATTERN = Pattern.compile(".*_StatedRelationship" + PACKAGE_TYPE_TAG + "_.*Delta.*");
+
+	private static final Pattern REFSET_FILE_PATTERN = Pattern.compile(".*Refset" + PACKAGE_TYPE_TAG + "_.*");
 
 	public static final String EQUIVALENT_CONCEPT_REFSET = "der2_sRefset_EquivalentConceptSimpleMapDelta";
 
@@ -80,7 +90,7 @@ public class RF2ClassificationService {
 		for (String downloadFilename : buildDAO.listInputFileNames(build)) {
 			if (!isRequiredFileForClassification(downloadFilename)) continue;
 			LOGGER.info("Prepare {} for archiving", downloadFilename);
-			String rename = (downloadFilename.contains(REFSET) && !downloadFilename.matches(OWL_REFSET_FILE_PATTERN)) ? downloadFilename.replace(RF2Constants.INPUT_FILE_PREFIX, RF2Constants.DER2) : downloadFilename.replace(RF2Constants.INPUT_FILE_PREFIX, RF2Constants.SCT2);
+			String rename = (REFSET_FILE_PATTERN.matcher(downloadFilename).matches() && !OWL_REFSET_FILE_PATTERN.matcher(downloadFilename).matches()) ? downloadFilename.replace(RF2Constants.INPUT_FILE_PREFIX, RF2Constants.DER2) : downloadFilename.replace(RF2Constants.INPUT_FILE_PREFIX, RF2Constants.SCT2);
 			LOGGER.info("Rename {} to {} for archiving", downloadFilename, rename);
 			final File localFile = new File(deltaTempDir, rename);
 
@@ -160,10 +170,9 @@ public class RF2ClassificationService {
 		return errorMessageBuilder.toString();
 	}
 
-	@SuppressWarnings("java:S5852")
 	private boolean isRequiredFileForClassification(String filename) {
-		return filename.matches(CONCEPT_PATTERN) || filename.matches(STATED_RELATIONSHIP_PATTERN) || filename.matches(RELATIONSHIP_PATTERN)
-				|| filename.contains(MRCM_ATTRIBUTE_DOMAIN_DELTA) || filename.matches(OWL_REFSET_FILE_PATTERN) || filename.matches(MDOULE_DEPENDENCY_FILE_PATTERN);
+		return Stream.of(CONCEPT_PATTERN, STATED_RELATIONSHIP_PATTERN, RELATIONSHIP_PATTERN, MRCM_ATTRIBUTE_DOMAIN_DELTA_PATTERN,
+				OWL_REFSET_FILE_PATTERN, MODULE_DEPENDENCY_FILE_PATTERN).anyMatch(pattern -> pattern.matcher(filename).matches());
 	}
 
 }

@@ -13,7 +13,7 @@ import org.ihtsdo.snomed.util.rf2.schema.TableSchema;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-public class ReferenceSetCompositeKeyPatternFactoryTest {
+class ReferenceSetCompositeKeyPatternFactoryTest {
 	
 	private static final String PATTERN_WITH_FIELDS_AT_4_5_7_10 = "[^	]*	[^	]*	[^	]*	[^	]*	([^	]*	?)([^	]*	?)[^	]*	([^	]*	?)[^	]*	[^	]*	([^	]*	?).*";
 	private static final String PATTERN_WITH_FIELDS_AT_4_5 = "[^	]*	[^	]*	[^	]*	[^	]*	([^	]*	?)([^	]*	?).*";
@@ -25,14 +25,14 @@ public class ReferenceSetCompositeKeyPatternFactoryTest {
 	private ReferenceSetCompositeKeyPatternFactory refsetCompositeKeyPatternFactory;
 
 	@BeforeEach
-	public void setUp() throws Exception {
+	void setUp() throws Exception {
 		customRefsetCompositeKeys = new HashMap<>();
 		dao = new RF2TableExportDAOImpl(customRefsetCompositeKeys);
 		refsetCompositeKeyPatternFactory = new ReferenceSetCompositeKeyPatternFactory(customRefsetCompositeKeys);
 	}
 
 	@Test
-	public void testWithCustomRefsetCompositeKeysFromConfig() throws Exception {
+	void testWithCustomRefsetCompositeKeysFromConfig() throws Exception {
  		customRefsetCompositeKeys.put("900000000000456007", Arrays.asList(4,5,6));
  		final String deltaInput = "der2_cciRefset_RefsetDescriptorDelta_INT_20140731.txt";
  		final TableSchema tableSchema = dao.createTable(deltaInput, getClass().getResourceAsStream(deltaInput), true);
@@ -41,7 +41,7 @@ public class ReferenceSetCompositeKeyPatternFactoryTest {
 	}
 	
 	@Test
-	public void testSimpleRefset() throws Exception {
+	void testSimpleRefset() throws Exception {
 		final String deltaInput = "rel2_Refset_SimpleDelta_INT_20140731.txt";
 		final TableSchema tableSchema = dao.createTable(deltaInput, getClass().getResourceAsStream(deltaInput), true);
 		final Pattern pattern = refsetCompositeKeyPatternFactory.getRefsetCompositeKeyPattern(tableSchema, "450990004");
@@ -49,7 +49,7 @@ public class ReferenceSetCompositeKeyPatternFactoryTest {
 	}
 	
 	@Test
-	public void testRefsetDescriptorDelta() throws Exception {
+	void testRefsetDescriptorDelta() throws Exception {
 		final String deltaInput = "der2_cciRefset_RefsetDescriptorDelta_INT_20140731.txt";
 		final TableSchema tableSchema = dao.createTable(deltaInput, getClass().getResourceAsStream(deltaInput), true);
 		final Pattern pattern = refsetCompositeKeyPatternFactory.getRefsetCompositeKeyPattern(tableSchema, "900000000000456007");
@@ -57,7 +57,7 @@ public class ReferenceSetCompositeKeyPatternFactoryTest {
 	}
 	
 	@Test
-	public void testDescriptionType() throws Exception {
+	void testDescriptionType() throws Exception {
 		final String deltaInput = "der2_ciRefset_DescriptionTypeDelta_INT_20140731.txt";
 		final TableSchema tableSchema = dao.createTable(deltaInput, getClass().getResourceAsStream(deltaInput), true);
 		final Pattern pattern = refsetCompositeKeyPatternFactory.getRefsetCompositeKeyPattern(tableSchema, "900000000000538005");
@@ -66,7 +66,7 @@ public class ReferenceSetCompositeKeyPatternFactoryTest {
 	
 	
 	@Test
-	public void testAttributeValue() throws Exception {
+	void testAttributeValue() throws Exception {
 		final String deltaInput = "der2_cRefset_AttributeValueDelta_INT_20140731.txt";
 		final TableSchema tableSchema = dao.createTable(deltaInput, getClass().getResourceAsStream(deltaInput), true);
 		final Pattern pattern = refsetCompositeKeyPatternFactory.getRefsetCompositeKeyPattern(tableSchema, "900000000000490003");
@@ -75,7 +75,7 @@ public class ReferenceSetCompositeKeyPatternFactoryTest {
 	
 	
 	@Test
-	public void testLanguageRefset() throws Exception {
+	void testLanguageRefset() throws Exception {
 		final String deltaInput = "der2_cRefset_LanguageDelta-en_INT_20140731.txt";
 		final TableSchema tableSchema = dao.createTable(deltaInput, getClass().getResourceAsStream(deltaInput), true);
 		final Pattern pattern = refsetCompositeKeyPatternFactory.getRefsetCompositeKeyPattern(tableSchema, "900000000000509007");
@@ -84,7 +84,7 @@ public class ReferenceSetCompositeKeyPatternFactoryTest {
 	
 	
 	@Test
-	public void testExtendedMapRefset() throws Exception {
+	void testExtendedMapRefset() throws Exception {
 		final String deltaInput = "der2_iisssccRefset_ExtendedMapDelta_INT_20140731.txt";
 		final TableSchema tableSchema = dao.createTable(deltaInput, getClass().getResourceAsStream(deltaInput), true);
 		final Pattern pattern = refsetCompositeKeyPatternFactory.getRefsetCompositeKeyPattern(tableSchema, "447562003");
@@ -93,7 +93,7 @@ public class ReferenceSetCompositeKeyPatternFactoryTest {
 	
 	
 	@Test
-	public void testComplexMapRefset() throws Exception {
+	void testComplexMapRefset() throws Exception {
 		final String deltaInput = "der2_iissscRefset_ComplexMapDelta_INT_20140731.txt";
 		final TableSchema tableSchema = dao.createTable(deltaInput, getClass().getResourceAsStream(deltaInput), true);
 		final Pattern pattern = refsetCompositeKeyPatternFactory.getRefsetCompositeKeyPattern(tableSchema, "447563008");
@@ -102,7 +102,7 @@ public class ReferenceSetCompositeKeyPatternFactoryTest {
 	
 	
 	@Test
-	public void testSimpleMapRefset() throws Exception {
+	void testSimpleMapRefset() throws Exception {
 		final String deltaInput = "der2_sRefset_SimpleMapDelta_INT_20140731.txt";
 		final TableSchema tableSchema = dao.createTable(deltaInput, getClass().getResourceAsStream(deltaInput), true);
 		final Pattern pattern = refsetCompositeKeyPatternFactory.getRefsetCompositeKeyPattern(tableSchema, "900000000000497000");
@@ -111,7 +111,7 @@ public class ReferenceSetCompositeKeyPatternFactoryTest {
 	
 	
 	@Test
-	public void testModuleDependencyRefset() throws Exception {
+	void testModuleDependencyRefset() throws Exception {
 		final String deltaInput = "der2_ssRefset_ModuleDependencyDelta_INT_20140731.txt";
 		final TableSchema tableSchema = dao.createTable(deltaInput, getClass().getResourceAsStream(deltaInput), true);
 		final Pattern pattern = refsetCompositeKeyPatternFactory.getRefsetCompositeKeyPattern(tableSchema, "900000000000534007");
@@ -120,10 +120,42 @@ public class ReferenceSetCompositeKeyPatternFactoryTest {
 	
 	
 	@Test
-	public void testAssociationReferenceRefset() throws Exception {
+	void testAssociationReferenceRefset() throws Exception {
 		final String deltaInput = "rel2_cRefset_AssociationReferenceDelta_INT_20140731.txt";
 		final TableSchema tableSchema = dao.createTable(deltaInput, getClass().getResourceAsStream(deltaInput), true);
 		final Pattern pattern = refsetCompositeKeyPatternFactory.getRefsetCompositeKeyPattern(tableSchema, "450990004");
 		assertEquals(PATTERN_WITH_FIELDS_AT_4_5_6, pattern.toString());
+	}
+
+	@Test
+	void testAssociationRefsetWithCurrentNaming() throws Exception {
+		final String associationFixture = "der2_cRefset_AssociationReferenceDelta_INT_20140731.txt";
+		for (String deltaInput : List.of("der2_cRefset_AssociationDelta_INT_20270731.txt", "xder2_cRefsetEdition_AssociationDelta_INT_20270731.txt")) {
+			final TableSchema tableSchema = dao.createTable(deltaInput, getClass().getResourceAsStream(associationFixture), true);
+			final Pattern pattern = refsetCompositeKeyPatternFactory.getRefsetCompositeKeyPattern(tableSchema, "900000000000527005");
+			assertEquals(PATTERN_WITH_FIELDS_AT_4_5_6, pattern.toString(), deltaInput);
+		}
+	}
+
+	@Test
+	void testAssociationFileNames() {
+		for (String fileName : List.of(
+				"der2_cRefset_AssociationReferenceSnapshot_INT_20250101.txt",
+				"der2_cRefset_AssociationSnapshot_INT_20270701.txt",
+				"der2_cRefsetEdition_AssociationSnapshot_INT_20270701.txt",
+				"der2_cRefsetExtension_AssociationDelta_BE1000172_20270701.txt",
+				"xder2_cRefsetDerivative_AssociationFull_INT_20270701.txt",
+				"SnomedCT_Export/Delta/Refset/Content/der2_cRefsetEdition_AssociationDelta_INT_20270701.txt")) {
+			assertTrue(ReferenceSetCompositeKeyPatternFactory.isAssociationFile(fileName), fileName);
+		}
+		for (String fileName : List.of(
+				"der2_cRefset_AttributeValueSnapshot_INT_20270701.txt",
+				"der2_cRefsetEdition_LanguageSnapshot-en_INT_20270701.txt",
+				"der2_cissccRefsetEdition_MRCMAttributeDomainSnapshot_INT_20270701.txt",
+				"der2_RefsetEdition_SimpleFull_INT_20261001.txt",
+				"der2_RefsetExtension_163381000267102SimpleFull_KR1000267_20261215.txt",
+				"sct2_ConceptEdition_Snapshot_INT_20270701.txt")) {
+			assertFalse(ReferenceSetCompositeKeyPatternFactory.isAssociationFile(fileName), fileName);
+		}
 	}
 }

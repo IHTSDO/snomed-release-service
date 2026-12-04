@@ -1,5 +1,6 @@
 package org.ihtsdo.buildcloud.core.service;
 
+import org.ihtsdo.otf.naming.NamingConvention;
 import org.ihtsdo.otf.naming.PackageType;
 import org.ihtsdo.otf.rest.client.terminologyserver.pojo.CodeSystem;
 import org.ihtsdo.otf.rest.exception.BadConfigurationException;
@@ -13,30 +14,45 @@ import java.util.Optional;
 import static java.lang.String.format;
 
 /**
- * Resolves the package type (Edition, Extension or Derivative) of a code system.
+ * Resolves the naming details of the code system that a branch belongs to: its naming convention and its package type
+ * (Edition, Extension or Derivative).
  */
 @Service
-public class PackageTypeService {
+public class CodeSystemNamingService {
 
 	private final TermServerService termServerService;
 
-	public PackageTypeService(TermServerService termServerService) {
+	public CodeSystemNamingService(TermServerService termServerService) {
 		this.termServerService = termServerService;
 	}
 
 	/**
-	 * The package type, e.g. {@code Edition}, of the code system that the branch belongs to, for code systems on the
-	 * current naming convention. The branch belongs to the code system with the longest branch path that is the branch
-	 * itself or one of its ancestors. Empty when there is no branch path, no code system holds the branch, the code
-	 * system is on the legacy naming convention or the code system has no package type.
+	 * The code system that the branch belongs to: the one with the longest branch path that is the branch itself or one
+	 * of its ancestors. Empty when there is no branch path or no code system holds the branch.
 	 */
-	public Optional<String> getPackageType(String branchPath) throws BadConfigurationException {
+	public Optional<CodeSystem> findCodeSystem(String branchPath) {
 		if (!StringUtils.hasText(branchPath)) {
 			return Optional.empty();
 		}
-		Optional<CodeSystem> codeSystem = termServerService.getCodeSystems().stream()
+		return termServerService.getCodeSystems().stream()
 				.filter(c -> isOnBranch(branchPath, c.getBranchPath()))
 				.max(Comparator.comparingInt(c -> c.getBranchPath().length()));
+	}
+
+	/**
+	 * The naming convention of the code system that the branch belongs to. Empty when the code system can not be found.
+	 */
+	public Optional<NamingConvention> getNamingConvention(String branchPath) {
+		return findCodeSystem(branchPath).map(c -> NamingConvention.fromLegacyFlag(c.isLegacyNamingConvention()));
+	}
+
+	/**
+	 * The package type, e.g. {@code Edition}, of the code system that the branch belongs to, for code systems on the
+	 * current naming convention. Empty when the code system can not be found, is on the legacy naming convention or
+	 * has no package type.
+	 */
+	public Optional<String> getPackageType(String branchPath) throws BadConfigurationException {
+		Optional<CodeSystem> codeSystem = findCodeSystem(branchPath);
 		if (codeSystem.isEmpty() || codeSystem.get().isLegacyNamingConvention()) {
 			return Optional.empty();
 		}

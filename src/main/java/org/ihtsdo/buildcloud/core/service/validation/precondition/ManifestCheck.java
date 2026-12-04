@@ -3,8 +3,6 @@ package org.ihtsdo.buildcloud.core.service.validation.precondition;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import jakarta.xml.bind.JAXBException;
@@ -15,11 +13,11 @@ import org.ihtsdo.buildcloud.core.manifest.FolderType;
 import org.ihtsdo.buildcloud.core.manifest.ListingType;
 import org.ihtsdo.buildcloud.core.service.build.RF2Constants;
 import org.ihtsdo.buildcloud.core.service.helper.ManifestXmlFileParser;
+import org.ihtsdo.buildcloud.core.service.validation.ReleaseNamingValidator;
+import org.ihtsdo.otf.naming.NamingConvention;
 import org.ihtsdo.otf.rest.exception.ResourceNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.util.StringUtils;
 import org.springframework.stereotype.Service;
 
@@ -32,11 +30,9 @@ public class ManifestCheck extends PreconditionCheck {
 			+ "the same release date as configured in the product:%s.";
 	private static final String PRESENT_IN_SNAPSHOT_BUT_NOT_IN_FULL_MSG = "The following file names specified in the Snapshot folder but not found in the Full folder: %s";
 	private static final String PRESENT_IN_FULL_BUT_NOT_IN_SNAPSHOT_MSG = "The following file names specified in the Full folder but not found in the Snapshot folder: %s";
-	private static final String INVALID_RELEASE_PACKAGE_NAME_MSG = "The package name does not follow the packaging conventions: "
-			+ "[x prefix if applicable]SnomedCT_[Product][Format(optional)]_[ReleaseStatus]_[Releasedate]T[Releasetime]Z";
+	private static final String INVALID_RELEASE_PACKAGE_NAME_MSG = "The package name does not follow the packaging conventions: %s";
 	private static final String INVALID_FILE_NAME_AGAINST_BETA_RELEASE_MSG = "The following files which specified in the manifest are required starting with x for a Beta release: %s";
 	private static final String INVALID_RELEASE_FILE_FORMAT_MSG = "The following file names specified in the manifest:%s don't follow naming convention:%s.";
-	private static final String FILE_NAME_CONVENTION = "<FileType>_<ContentType>_<ContentSubType>_<Country|Namespace>_<VersionDate>.<Extension>";
 
 	private static final String DER1 = "der1";
 	private static final String SCT1 = "sct1";
@@ -45,11 +41,14 @@ public class ManifestCheck extends PreconditionCheck {
 	private static final String INVALID_FILES_IN_FOLDER = "Invalid files in %s folder: %s.";
 	private static final Logger LOGGER = LoggerFactory.getLogger(ManifestCheck.class);
 
-	@Autowired
-	private BuildDAO buildDAO;
+	private final BuildDAO buildDAO;
 
-	@Value("${srs.release.package.pattern}")
-	private String releasePackagePattern;
+	private final ReleaseNamingValidator releaseNamingValidator;
+
+	public ManifestCheck(BuildDAO buildDAO, ReleaseNamingValidator releaseNamingValidator) {
+		this.buildDAO = buildDAO;
+		this.releaseNamingValidator = releaseNamingValidator;
+	}
 
 	@Override
 	public void runCheck(final Build build) {
@@ -60,6 +59,7 @@ public class ManifestCheck extends PreconditionCheck {
 			final ListingType manifestListing = parser.parse(manifestInputSteam);
 			final String releaseVersion = build.getConfiguration().getEffectiveTimeSnomedFormat();
 			if (releaseVersion != null) {
+				final NamingConvention namingConvention = releaseNamingValidator.getNamingConvention(build);
 				final String invalidFileNamesInFolderMsg = validateFileNamesAgainstFolder(manifestListing);
 				if (StringUtils.hasLength(invalidFileNamesInFolderMsg)) {
 					fatalError(invalidFileNamesInFolderMsg);
@@ -74,7 +74,7 @@ public class ManifestCheck extends PreconditionCheck {
 					}
 				}
 
-				final String invalidFileFormatMsg = validateFileFormat(manifestListing);
+				final String invalidFileFormatMsg = validateFileFormat(manifestListing, namingConvention);
 				if (StringUtils.hasLength(invalidFileFormatMsg)) {
 					fail(invalidFileFormatMsg);
 					return;
@@ -87,15 +87,16 @@ public class ManifestCheck extends PreconditionCheck {
 				}
 
 				final String invalidReleaseVersionMsg = validateReleaseDate(manifestListing, releaseVersion);
-				final boolean validReleasePackageName = validatePackageName(manifestListing);
+				final boolean validReleasePackageName = releaseNamingValidator.isValidPackageName(manifestListing.getFolder().getName(), namingConvention);
 				if (StringUtils.hasLength(invalidReleaseVersionMsg) || !validReleasePackageName) {
 					String warningMsg = "";
 					if (StringUtils.hasLength(invalidReleaseVersionMsg)) {
 						warningMsg = invalidReleaseVersionMsg;
 					}
 					if (!validReleasePackageName) {
+						String invalidPackageNameMsg = String.format(INVALID_RELEASE_PACKAGE_NAME_MSG, releaseNamingValidator.getPackageNameConvention(namingConvention));
 						warningMsg = StringUtils.hasLength(invalidReleaseVersionMsg) ?
-								warningMsg + " " + INVALID_RELEASE_PACKAGE_NAME_MSG : INVALID_RELEASE_PACKAGE_NAME_MSG;
+								warningMsg + " " + invalidPackageNameMsg : invalidPackageNameMsg;
 					}
 					warning(warningMsg);
 					return;
@@ -165,40 +166,26 @@ public class ManifestCheck extends PreconditionCheck {
 		return "";
 	}
 
-	private String validateFileFormat(final ListingType manifestListing) {
-		final StringBuilder invalidFileNameMsgBuilder = new StringBuilder();
-		//check that sct2 and der2 file names have got the same date as the release date/version
-		final List<String> fileNames = ManifestFileListingHelper.listAllFiles(manifestListing);
+	private String validateFileFormat(final ListingType manifestListing, final NamingConvention namingConvention) {
+		final List<String> invalidFileNames = new ArrayList<>();
+		final List<String> ruleViolations = new ArrayList<>();
 		boolean isReadmeFound = false;
 		int emptyFileNameCount = 0;
-		for (final String fileName : fileNames) {
-			//check file name is not empty
+		for (final String fileName : ManifestFileListingHelper.listAllFiles(manifestListing)) {
 			if (fileName == null || fileName.trim().isEmpty()) {
 				emptyFileNameCount++;
-				continue;
-			}
-			//check readme txt file
-			if (!isReadmeFound && fileName.startsWith(RF2Constants.README_FILENAME_PREFIX) && fileName.endsWith(RF2Constants.README_FILENAME_EXTENSION)) {
-				//Readme_20140831.txt
+			} else if (!isReadmeFound && isReadmeFile(fileName)) {
 				isReadmeFound = true;
-				continue;
+			} else if (!isValidFileFormat(fileName, namingConvention)) {
+				invalidFileNames.add(fileName);
+				ruleViolations.addAll(releaseNamingValidator.getFileNameRuleViolations(fileName, namingConvention));
 			}
-			// check RF1 and RF2 file name convention
-			if (fileName.startsWith(RF2Constants.SCT2) || fileName.startsWith(RF2Constants.DER2) || fileName.startsWith(SCT1) || fileName.startsWith(DER1)) {
-				final String[] tokens = fileName.split(RF2Constants.FILE_NAME_SEPARATOR);
-				if (tokens.length != 5) {
-					if (!invalidFileNameMsgBuilder.isEmpty()) {
-						invalidFileNameMsgBuilder.append(COMMA);
-					}
-					invalidFileNameMsgBuilder.append(fileName);
-				}
-            }
 		}
 
-
 		final StringBuilder result = new StringBuilder();
-		if (!invalidFileNameMsgBuilder.isEmpty()) {
-			result.append(String.format(INVALID_RELEASE_FILE_FORMAT_MSG, invalidFileNameMsgBuilder, FILE_NAME_CONVENTION));
+		if (!invalidFileNames.isEmpty()) {
+			result.append(String.format(INVALID_RELEASE_FILE_FORMAT_MSG, String.join(COMMA, invalidFileNames), releaseNamingValidator.getFileNameConvention(namingConvention)));
+			ruleViolations.forEach(violation -> result.append(" ").append(violation));
 		}
 		if (!isReadmeFound) {
 			result.append(README_FILE_NOT_FOUND_MSG);
@@ -206,10 +193,25 @@ public class ManifestCheck extends PreconditionCheck {
 		if (emptyFileNameCount > 0) {
 			result.append(String.format(EMPTY_FILE_NAME_MSG, emptyFileNameCount));
 		}
-		if (!result.isEmpty()) {
-			return result.toString();
+		return result.isEmpty() ? null : result.toString();
+	}
+
+	private static boolean isReadmeFile(final String fileName) {
+		return fileName.startsWith(RF2Constants.README_FILENAME_PREFIX) && fileName.endsWith(RF2Constants.README_FILENAME_EXTENSION);
+	}
+
+	/**
+	 * RF2 file names must follow the naming convention and RF1 file names must have five elements. Other files, such as
+	 * the release information file, are not checked.
+	 */
+	private boolean isValidFileFormat(final String fileName, final NamingConvention namingConvention) {
+		if (fileName.startsWith(RF2Constants.SCT2) || fileName.startsWith(RF2Constants.DER2)) {
+			return releaseNamingValidator.isValidFileName(fileName, namingConvention);
 		}
-		return null;
+		if (fileName.startsWith(SCT1) || fileName.startsWith(DER1)) {
+			return fileName.split(RF2Constants.FILE_NAME_SEPARATOR).length == 5;
+		}
+		return true;
 	}
 
 	private String validateReleaseDate(final ListingType manifestListing, final String releaseVersion) {
@@ -258,13 +260,6 @@ public class ManifestCheck extends PreconditionCheck {
 			return result.toString();
 		}
 		return null;
-	}
-
-	private boolean validatePackageName(ListingType manifestListing) {
-		String packageName = manifestListing.getFolder().getName();
-		Pattern pattern = Pattern.compile(this.releasePackagePattern);
-		Matcher matcher = pattern.matcher(packageName);
-		return matcher.matches();
 	}
 
 	private String validateFileNamesAgainstFolder(final ListingType manifestListing) {

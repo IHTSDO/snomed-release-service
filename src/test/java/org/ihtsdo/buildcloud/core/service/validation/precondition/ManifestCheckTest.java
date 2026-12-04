@@ -67,8 +67,8 @@ public class ManifestCheckTest extends PreconditionCheckTest {
 		final PreConditionCheckReport report = runPreConditionCheck(ManifestCheck.class);
 		final State actualResult = report.getResult();
 		assertEquals(State.FAIL, actualResult);
-		final String expectedMsg = "The following file names specified in the manifest:der2_cRefset_LanguageFull-en_20140731.txt,sct2_Extra_Concept_Full_INT_20140731.txt,sct2-TextDefinition-Full-en-INT-20140731.txt "
-				+ "don't follow naming convention:<FileType>_<ContentType>_<ContentSubType>_<Country|Namespace>_<VersionDate>.<Extension>.";
+		final String expectedMsg = "The following file names specified in the manifest:der2_cRefset_LanguageFull-en_20140731.txt,sct2_Extra_Concept_Full_INT_20140731.txt,sct2-TextDefinition-Full-en-INT-20140731.txt,sct2_Concept_NotKnown_INT_20140731.txt "
+				+ "don't follow naming convention:[x prefix if applicable]<FileType>_<ContentType>_<ContentSubType>_<Country|Namespace>_<VersionDate><.Extension(optional)>.";
 
 		assertEquals(expectedMsg, report.getMessage());
 	}
@@ -100,7 +100,7 @@ public class ManifestCheckTest extends PreconditionCheckTest {
 		final PreConditionCheckReport report = runPreConditionCheck(ManifestCheck.class);
 		final State actualResult = report.getResult();
 		assertEquals(State.WARNING, actualResult);
-		final String expectedMsg = "The package name does not follow the packaging conventions: [x prefix if applicable]SnomedCT_[Product][Format(optional)]_[ReleaseStatus]_[Releasedate]T[Releasetime]Z";
+		final String expectedMsg = "The package name does not follow the packaging conventions: [x prefix if applicable]SnomedCT_[Product][PackageType(optional)][Format(optional)]_[ReleaseStatus][_Country|Namespace(optional)]_[ReleaseDate]T[ReleaseTime]Z[.Extension(optional)]";
 		assertEquals(expectedMsg, report.getMessage());
 	}
 
