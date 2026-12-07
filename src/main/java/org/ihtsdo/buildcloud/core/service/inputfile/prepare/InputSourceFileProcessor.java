@@ -31,6 +31,7 @@ import org.ihtsdo.buildcloud.core.manifest.FileType;
 import org.ihtsdo.buildcloud.core.manifest.FolderType;
 import org.ihtsdo.buildcloud.core.manifest.ListingType;
 import org.ihtsdo.buildcloud.core.manifest.RefsetType;
+import org.ihtsdo.buildcloud.core.service.validation.ReleaseNamingValidator;
 import org.ihtsdo.otf.dao.s3.helper.FileHelper;
 import org.ihtsdo.otf.rest.exception.BusinessServiceException;
 import org.slf4j.Logger;
@@ -331,21 +332,21 @@ public class InputSourceFileProcessor {
 					|| (!this.isDeltaFolderExistInManifest && fileType.getName().contains(RF2Constants.FULL)))) {
 						continue;
 					}
-					if (fileType.getName().contains(INPUT_FILE_TYPE_CONCEPT)) {
+					if (hasContentType(fileType.getName(), INPUT_FILE_TYPE_CONCEPT)) {
 						initCommonProcessingConfig(fileType, INPUT_FILE_TYPE_CONCEPT);
-					} else if (fileType.getName().contains(INPUT_FILE_TYPE_RELATIONSHIP_CONCRETE_VALUES)) {
+					} else if (hasContentType(fileType.getName(), INPUT_FILE_TYPE_RELATIONSHIP_CONCRETE_VALUES)) {
 						initCommonProcessingConfig(fileType, INPUT_FILE_TYPE_RELATIONSHIP_CONCRETE_VALUES);
-					} else if (fileType.getName().contains(INPUT_FILE_TYPE_STATED_RELATIONSHIP)) {
+					} else if (hasContentType(fileType.getName(), INPUT_FILE_TYPE_STATED_RELATIONSHIP)) {
 						initCommonProcessingConfig(fileType, INPUT_FILE_TYPE_STATED_RELATIONSHIP);
-					} else if (fileType.getName().contains(INPUT_FILE_TYPE_RELATIONSHIP)) {
+					} else if (hasContentType(fileType.getName(), INPUT_FILE_TYPE_RELATIONSHIP)) {
 						initCommonProcessingConfig(fileType, INPUT_FILE_TYPE_RELATIONSHIP);
-					} else if (fileType.getName().contains(INPUT_FILE_TYPE_IDENTIFIER)) {
+					} else if (hasContentType(fileType.getName(), INPUT_FILE_TYPE_IDENTIFIER)) {
 						initCommonProcessingConfig(fileType, INPUT_FILE_TYPE_IDENTIFIER);
-					} else if (fileType.getName().contains(INPUT_FILE_TYPE_TEXT_DEFINITON)) {
+					} else if (hasContentType(fileType.getName(), INPUT_FILE_TYPE_TEXT_DEFINITON)) {
 						initTextDefinitionProcessingConfig(fileType);
 					} else if (fileType.getContainsReferenceSets() != null && fileType.getContainsReferenceSets().getRefset() != null) {
 						initReferenceSetProcessingConfig(fileType);
-					} else if (fileType.getName().contains(INPUT_FILE_TYPE_DESCRIPTION)) {
+					} else if (hasContentType(fileType.getName(), INPUT_FILE_TYPE_DESCRIPTION)) {
 						initDescriptionProcessingConfig(fileType);
 					} else {
 						if(this.copyFilesDefinedInManifest) {
@@ -367,6 +368,19 @@ public class InputSourceFileProcessor {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Whether the manifest file holds the given type of content, whether or not its name carries a package type tag,
+	 * e.g. both {@code sct2_Concept_Delta_INT_20270131.txt} and {@code sct2_ConceptEdition_Delta_INT_20270131.txt}
+	 * hold concepts.
+	 *
+	 * @param inputFileType the content type, optionally followed by the separator, e.g. {@code Concept_}
+	 */
+	private static boolean hasContentType(String fileName, String inputFileType) {
+		String contentType = inputFileType.endsWith(RF2Constants.FILE_NAME_SEPARATOR)
+				? inputFileType.substring(0, inputFileType.length() - RF2Constants.FILE_NAME_SEPARATOR.length()) : inputFileType;
+		return fileName.contains(inputFileType) || ReleaseNamingValidator.getContentType(fileName).filter(contentType::equals).isPresent();
 	}
 
 	void initDescriptionProcessingConfig(FileType fileType) {
@@ -561,9 +575,10 @@ public class InputSourceFileProcessor {
 			}
 		}
 		try {
-			if (filesToCopyFromSource.containsKey(inputFilename) && (filesToCopyFromSource.get(inputFilename).isEmpty()
-					|| filesToCopyFromSource.get(inputFilename).contains(sourceName))) {
-				writeToFile(outDir, header, lines, inputFilename);
+			String fileNameInManifest = getFileNameToCopyIgnoringPackageTypeTag(inputFilename);
+			if (fileNameInManifest != null && (filesToCopyFromSource.get(fileNameInManifest).isEmpty()
+					|| filesToCopyFromSource.get(fileNameInManifest).contains(sourceName))) {
+				writeToFile(outDir, header, lines, fileNameInManifest);
 			} else {
 				//map lines by refset id
 				MultiValueMap<String, String> linesByRefsetId = new LinkedMultiValueMap<>();
@@ -604,6 +619,32 @@ public class InputSourceFileProcessor {
 			logger.error(msg, e);
 			fileProcessingReport.add(ReportType.ERROR, inputFilename, null, null , msg);
 		}
+	}
+
+	/**
+	 * The name of the manifest file to copy the source file to: the file with the same name, or else the one whose name
+	 * differs only in a package type tag, e.g. {@code der2_cRefsetEdition_AssociationDelta_INT_20270131.txt} for the
+	 * source file {@code der2_cRefset_AssociationDelta_INT_20270131.txt}.
+	 *
+	 * @return the manifest file name, or null if the manifest does not list the file for copying
+	 */
+	private String getFileNameToCopyIgnoringPackageTypeTag(String sourceFileName) {
+		if (filesToCopyFromSource.containsKey(sourceFileName)) {
+			return sourceFileName;
+		}
+		String sourceKey = getFileNameWithoutPackageTypeTag(sourceFileName);
+		return filesToCopyFromSource.keySet().stream()
+				.filter(fileName -> getFileNameWithoutPackageTypeTag(fileName).equals(sourceKey))
+				.findFirst()
+				.orElse(null);
+	}
+
+	private static String getFileNameWithoutPackageTypeTag(String rf2FileName) {
+		String[] splits = rf2FileName.split(RF2Constants.FILE_NAME_SEPARATOR, -1);
+		if (splits.length > 2) {
+			splits[1] = ReleaseNamingValidator.getContentType(rf2FileName).orElse(splits[1]);
+		}
+		return String.join(RF2Constants.FILE_NAME_SEPARATOR, splits);
 	}
 
 	private void addFileToSkippedList(String sourceName, String filename) {
@@ -841,6 +882,11 @@ public class InputSourceFileProcessor {
 	private String getFileNameWithoutCountryNameSpaceToken(String rf2FileName) {
 		rf2FileName = rf2FileName.startsWith(RF2Constants.BETA_RELEASE_PREFIX) ? rf2FileName.replaceFirst(RF2Constants.BETA_RELEASE_PREFIX, "") : rf2FileName;
 		String[] splits = rf2FileName.split(RF2Constants.FILE_NAME_SEPARATOR);
+		if (splits.length > 2) {
+			// Ignore any package type tag too, so that e.g. a source file named under the legacy convention matches a
+			// manifest file with an Edition, Extension or Derivative tag
+			splits[1] = ReleaseNamingValidator.getContentType(rf2FileName).orElse(splits[1]);
+		}
 		StringBuilder key = new StringBuilder();
 		for (int i = 0; i < splits.length; i++) {
 			if (i == 3) {

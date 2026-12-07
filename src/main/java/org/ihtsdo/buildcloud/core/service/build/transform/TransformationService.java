@@ -6,6 +6,7 @@ import org.ihtsdo.buildcloud.core.entity.Build;
 import org.ihtsdo.buildcloud.core.entity.BuildConfiguration;
 import org.ihtsdo.buildcloud.core.entity.BuildReport;
 import org.ihtsdo.buildcloud.core.entity.ExtensionConfig;
+import org.ihtsdo.buildcloud.core.service.build.EquivalentReleaseFileMatcher;
 import org.ihtsdo.buildcloud.core.service.build.RF2Constants;
 import org.ihtsdo.buildcloud.core.service.build.ReleaseFileGenerationException;
 import org.ihtsdo.buildcloud.core.service.build.FileUtils;
@@ -39,9 +40,15 @@ public class TransformationService {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(TransformationService.class);
 
-	private static final String SIMPLE_REFSET_MAP_DELTA = "sRefset_SimpleMapDelta_INT";
+	/** The stated relationship snapshot of the previous release, with or without a package type tag. */
+	private static final EquivalentReleaseFileMatcher STATED_RELATIONSHIP_SNAPSHOT = EquivalentReleaseFileMatcher.forPreviousRelease("sct2_StatedRelationship_Snapshot");
+
+	private static final EquivalentReleaseFileMatcher SIMPLE_REFSET_MAP_DELTA = EquivalentReleaseFileMatcher.forSameProduct("der2_sRefset_SimpleMapDelta_INT");
 	
-	private static final String CONCEPT_DELTA = "sct2_Concept_Delta_INT";
+	private static final EquivalentReleaseFileMatcher CONCEPT_DELTA = EquivalentReleaseFileMatcher.forSameProduct("sct2_Concept_Delta_INT");
+
+	/** The stated relationship delta among the build's input files, with or without a package type tag. */
+	private static final EquivalentReleaseFileMatcher INPUT_STATED_RELATIONSHIP_DELTA = EquivalentReleaseFileMatcher.forSameProduct("rel2_StatedRelationship_Delta");
 
 	private final ExecutorService executorService;
 
@@ -109,21 +116,16 @@ public class TransformationService {
 					try {
 						InputStream statedRelationshipSnapshotStream = null;
 						if (previousReleaseDirectory != null && previousReleaseDirectory.listFiles() != null) {
-							File file = FileUtils.getRf2FileFromDirectory(previousReleaseDirectory, "sct2_StatedRelationship_Snapshot");
+							File file = FileUtils.getFileFromDirectory(previousReleaseDirectory, STATED_RELATIONSHIP_SNAPSHOT);
 							if (file != null) statedRelationshipSnapshotStream = new FileInputStream(file);
 						}
 						if (statedRelationshipSnapshotStream == null) {
-							statedRelationshipSnapshotStream = dao.getPublishedFileArchiveEntry(build.getReleaseCenterKey(), "sct2_StatedRelationship_Snapshot", previousPublishedPackage);
+							statedRelationshipSnapshotStream = dao.getPublishedFileArchiveEntry(build.getReleaseCenterKey(), STATED_RELATIONSHIP_SNAPSHOT, previousPublishedPackage);
 						}
 						if (statedRelationshipSnapshotStream != null) {
 							final Set<String> modelConceptIds = moduleResolverService.getExistingModelConceptIds(statedRelationshipSnapshotStream);
 
-							String inputStatedRelationshipFilename = null;
-							for (final String inputFileName : buildInputFileNames) {
-								if (inputFileName.startsWith("rel2_StatedRelationship_Delta")) {
-									inputStatedRelationshipFilename = inputFileName;
-								}
-							}
+							String inputStatedRelationshipFilename = INPUT_STATED_RELATIONSHIP_DELTA.apply(buildInputFileNames).orElse(null);
 							if (inputStatedRelationshipFilename != null) {
 								final InputStream inputStatedRelationshipStream = dao.getInputFileStream(build, inputStatedRelationshipFilename);
 								moduleResolverService.addNewModelConceptIds(modelConceptIds, inputStatedRelationshipStream);
@@ -230,7 +232,8 @@ public class TransformationService {
 			}
 			// Add legacy ids for new concepts in the simple map file
 			List<String> transformedFileNames = getTransformedDeltaFiles(build);
-			if (createLegacyIds && getTransformedDeltaFileName(transformedFileNames, SIMPLE_REFSET_MAP_DELTA) != null) {
+			String simpleRefsetMapDeltaFilename = getTransformedDeltaFileName(transformedFileNames, SIMPLE_REFSET_MAP_DELTA);
+			if (createLegacyIds && simpleRefsetMapDeltaFilename != null) {
 				Map<String,Collection<Long>> moduleIdAndNewConceptIds = null;
 				try {
 					//retrieving the transformed concept delta file
@@ -239,7 +242,7 @@ public class TransformationService {
 						moduleIdAndNewConceptIds = getNewConcepIds(previousReleaseDirectory, build, conceptDeltaFilename);
 					}
 					if (moduleIdAndNewConceptIds != null && !moduleIdAndNewConceptIds.isEmpty()) {
-						legacyIdTransformation.transformLegacyIds( moduleIdAndNewConceptIds, build, idRestClient);
+						legacyIdTransformation.transformLegacyIds(moduleIdAndNewConceptIds, build, idRestClient, simpleRefsetMapDeltaFilename);
 					} else {
 						LOGGER.info("No new concepts found and no legacy ids will be generated.");
 					}
@@ -252,13 +255,8 @@ public class TransformationService {
 		}
 	}
 
-	private String getTransformedDeltaFileName( List<String> transformedFileNames, String partOfFileName) {
-		for (final String filename : transformedFileNames) {
-			if ( filename.contains(partOfFileName)) {
-				 return filename;
-			}
-		}
-		return null;
+	private String getTransformedDeltaFileName(List<String> transformedFileNames, EquivalentReleaseFileMatcher fileMatcher) {
+		return fileMatcher.apply(transformedFileNames).orElse(null);
 	}
 	
 	private List<String> getTransformedDeltaFiles(Build build) throws ReleaseFileGenerationException {
@@ -307,12 +305,12 @@ public class TransformationService {
 
 			InputStream prevousSnapshot = null;
 			if (previousReleaseDirectory != null && previousReleaseDirectory.listFiles() != null) {
-				File file = FileUtils.getRf2FileFromDirectory(previousReleaseDirectory, conceptSnapshot);
+				File file = FileUtils.getFileFromDirectory(previousReleaseDirectory, EquivalentReleaseFileMatcher.forPreviousRelease(conceptSnapshot));
 				if (file != null) prevousSnapshot = new FileInputStream(file);
 			}
 			if (prevousSnapshot == null) {
 				prevousSnapshot = dao.getPublishedFileArchiveEntry(build.getReleaseCenterKey(),
-						conceptSnapshot, build.getConfiguration().getPreviousPublishedPackage());
+						EquivalentReleaseFileMatcher.forPreviousRelease(conceptSnapshot), build.getConfiguration().getPreviousPublishedPackage());
 			}
 			if (prevousSnapshot == null) {
 				throw new IOException("No equivalent file found in the previous published release:" + conceptSnapshot);

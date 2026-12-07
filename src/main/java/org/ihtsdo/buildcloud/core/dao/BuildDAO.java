@@ -9,6 +9,9 @@ import org.springframework.data.domain.PageRequest;
 
 import java.io.*;
 import java.util.List;
+import java.util.Collection;
+import java.util.Optional;
+import java.util.function.Function;
 
 public interface BuildDAO {
 
@@ -91,6 +94,20 @@ public interface BuildDAO {
 	InputStream getTransformedFileAsInputStream(Build build, String relativeFilePath);
 
 	InputStream getPublishedFileArchiveEntry(String releaseCenterKey, String targetFileName, String previousPublishedPackage) throws IOException;
+
+	/**
+	 * @param fileSelector given the names, without any folder path, of the files in the published package, picks the
+	 *                     one to return; its {@code toString} describes what it looks for, for logging
+	 * @return the selected file, or null if none is selected
+	 */
+	InputStream getPublishedFileArchiveEntry(String releaseCenterKey, Function<Collection<String>, Optional<String>> fileSelector, String publishedPackage) throws IOException;
+
+	/**
+	 * @param fileSelector given the names, without any folder path, of the files in the published package, picks the
+	 *                     ones to return; its {@code toString} describes what it looks for, for logging
+	 * @return the selected files, in the order picked, or an empty list if none is selected
+	 */
+	List<InputStream> getPublishedFileArchiveEntries(String releaseCenterKey, Function<Collection<String>, List<String>> fileSelector, String publishedPackage) throws IOException;
 
 	void persistReport(Build build);
 

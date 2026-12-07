@@ -87,7 +87,8 @@ class ReleaseManifestServiceNamingTest {
 		String manifest = generate(false, true, true, "Edition");
 
 		assertHasFile(manifest, "sct2_ConceptEdition_Snapshot_INT_20270131.txt");
-		assertHasFile(manifest, "sct2_DescriptionEdition_Snapshot-en_INT_20270131.txt");
+		assertHasFile(manifest, "sct2_DescriptionEdition_Snapshot_INT_20270131.txt");
+		assertNoFileNameContains(manifest, "Snapshot-en");
 		assertHasFile(manifest, "sct2_ConceptEdition_Full_INT_20270131.txt");
 		assertHasFile(manifest, "der2_cRefsetEdition_AssociationSnapshot_INT_20270131.txt");
 		assertHasFile(manifest, "der2_cRefsetEdition_AssociationFull_INT_20270131.txt");

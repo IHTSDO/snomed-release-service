@@ -63,6 +63,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.ihtsdo.buildcloud.core.entity.Build.Tag;
@@ -654,6 +655,45 @@ public class BuildDAOImpl implements BuildDAO {
 
 	@Override
 	public InputStream getPublishedFileArchiveEntry(final String releaseCenterKey, final String targetFileName, final String previousPublishedPackage) {
+		LOGGER.debug("targetFileName: {}", targetFileName);
+		String targetFileNameStripped = rf2FileNameTransformation.transformFilename(targetFileName);
+		if (!Normalizer.isNormalized(targetFileNameStripped, Normalizer.Form.NFC)) {
+			targetFileNameStripped = Normalizer.normalize(targetFileNameStripped, Normalizer.Form.NFC);
+		}
+		final String target = targetFileNameStripped;
+		// use contains rather that startsWith so that we can have candidate release (with x prefix in the filename)
+		// as previous published release.
+		return getPublishedFileArchiveEntry(releaseCenterKey, new Function<Collection<String>, Optional<String>>() {
+			@Override
+			public Optional<String> apply(Collection<String> filenames) {
+				return filenames.stream().filter(filename -> filename.contains(target)).findFirst();
+			}
+
+			@Override
+			public String toString() {
+				return "containing " + target;
+			}
+		}, previousPublishedPackage);
+	}
+
+	@Override
+	public InputStream getPublishedFileArchiveEntry(final String releaseCenterKey, final Function<Collection<String>, Optional<String>> fileSelector, final String previousPublishedPackage) {
+		List<InputStream> streams = getPublishedFileArchiveEntries(releaseCenterKey, new Function<Collection<String>, List<String>>() {
+			@Override
+			public List<String> apply(Collection<String> filenames) {
+				return fileSelector.apply(filenames).map(List::of).orElse(List.of());
+			}
+
+			@Override
+			public String toString() {
+				return fileSelector.toString();
+			}
+		}, previousPublishedPackage);
+		return streams.isEmpty() ? null : streams.get(0);
+	}
+
+	@Override
+	public List<InputStream> getPublishedFileArchiveEntries(final String releaseCenterKey, final Function<Collection<String>, List<String>> fileSelector, final String previousPublishedPackage) {
 		// For scenarios in UAT and DEV where we use locally published release packages for a new build,
 		// if the file is not found in srs.published.releases.storage.path, then look in srs.publish.job.storage.path
 		String publishedZipPath = pathHelper.getPublishedReleasesFilePath(releaseCenterKey, previousPublishedPackage);
@@ -662,30 +702,30 @@ public class BuildDAOImpl implements BuildDAO {
 			publishedZipPath = pathHelper.getPublishJobFilePath(releaseCenterKey, previousPublishedPackage);
 		}
 		final String publishedExtractedZipPath = publishedZipPath.replace(".zip", "/");
-		LOGGER.debug("targetFileName: {}", targetFileName);
-		String targetFileNameStripped = rf2FileNameTransformation.transformFilename(targetFileName);
-		if (!Normalizer.isNormalized(targetFileNameStripped, Normalizer.Form.NFC)) {
-			targetFileNameStripped = Normalizer.normalize(targetFileNameStripped, Normalizer.Form.NFC);
-		}
 
 		final List<String> filePaths = srsFileHelper.listFiles(publishedExtractedZipPath);
+		final Map<String, String> filePathsByName = new LinkedHashMap<>();
 		for (final String filePath : filePaths) {
 			String filename = FileUtils.getFilenameFromPath(filePath);
-			// use contains rather that startsWith so that we can have candidate release (with x prefix in the filename)
-			// as previous published release.
 			if (!Normalizer.isNormalized(filename, Normalizer.Form.NFC)) {
 				filename = Normalizer.normalize(filename, Normalizer.Form.NFC);
 			}
-			if (filename.contains(targetFileNameStripped)) {
-				return srsFileHelper.getFileStream(publishedExtractedZipPath + filePath);
+			filePathsByName.putIfAbsent(filename, filePath);
+		}
+		final List<String> selected = fileSelector.apply(filePathsByName.keySet());
+		if (!selected.isEmpty()) {
+			final List<InputStream> streams = new ArrayList<>();
+			for (final String filename : selected) {
+				streams.add(srsFileHelper.getFileStream(publishedExtractedZipPath + filePathsByName.get(filename)));
 			}
+			return streams;
 		}
 		if (filePaths.isEmpty()) {
 			LOGGER.error("No files found in the previous published package {}", previousPublishedPackage);
 		} else {
-			LOGGER.warn("No file found in the previous published package {} containing {}", previousPublishedPackage, targetFileNameStripped);
+			LOGGER.warn("No file found in the previous published package {} {}", previousPublishedPackage, fileSelector);
 		}
-		return null;
+		return List.of();
 	}
 
 	@Override

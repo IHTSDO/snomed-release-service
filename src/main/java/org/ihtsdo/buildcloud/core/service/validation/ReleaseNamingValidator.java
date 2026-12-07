@@ -6,15 +6,18 @@ import org.ihtsdo.buildcloud.core.service.CodeSystemNamingService;
 import org.ihtsdo.otf.naming.NamingConvention;
 import org.ihtsdo.otf.naming.NamingConventions;
 import org.ihtsdo.otf.naming.PackageType;
+import org.ihtsdo.otf.naming.ReleaseFileName;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -24,6 +27,13 @@ import java.util.stream.Stream;
  */
 @Component
 public class ReleaseNamingValidator {
+
+	/** Content types whose files carry no language code in the current naming convention. */
+	private static final Set<String> NO_LANGUAGE_CODE_CONTENT_TYPES = Set.of("Description", "TextDefinition");
+
+	private static final String REFSET_CONTENT_TYPE = "Refset";
+
+	private static final String LANGUAGE_REFSET_SUMMARY = "Language";
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(ReleaseNamingValidator.class);
 
@@ -84,19 +94,52 @@ public class ReleaseNamingValidator {
 	 * @return whether the RF2 file name follows the convention
 	 */
 	public boolean isValidFileName(String fileName, NamingConvention convention) {
-		return conventions(convention).anyMatch(c -> namingConventions.validateFileName(fileName, c).isEmpty());
+		return conventions(convention).anyMatch(c -> validateFileName(fileName, c).isEmpty());
 	}
 
 	/**
 	 * The reasons a file name breaks a rule of a known convention, beyond not matching its pattern, e.g. using
-	 * {@code AssociationReference} instead of {@code Association}. Empty when the name is valid, does not match the
-	 * pattern at all or the convention is not known.
+	 * {@code AssociationReference} instead of {@code Association}, or a language code on a Description file in the
+	 * current convention. Empty when the name is valid, does not match the pattern at all or the convention is not known.
 	 */
 	public List<String> getFileNameRuleViolations(String fileName, NamingConvention convention) {
 		if (convention == null || namingConventions.parseFileName(fileName, convention).isEmpty()) {
 			return List.of();
 		}
-		return namingConventions.validateFileName(fileName, convention);
+		return validateFileName(fileName, convention);
+	}
+
+	private List<String> validateFileName(String fileName, NamingConvention convention) {
+		List<String> violations = new ArrayList<>(namingConventions.validateFileName(fileName, convention));
+		namingConventions.parseFileName(fileName, convention)
+				.flatMap(parsed -> getLanguageCodeViolation(parsed, convention))
+				.ifPresent(violations::add);
+		return violations;
+	}
+
+	/**
+	 * In the current naming convention Description and TextDefinition files hold every language and carry no language
+	 * code, while Language refset files keep theirs, e.g. {@code der2_cRefsetEdition_LanguageSnapshot-en_INT_20270131.txt}.
+	 * The legacy convention has no such rule.
+	 */
+	static Optional<String> getLanguageCodeViolation(ReleaseFileName fileName, NamingConvention convention) {
+		if (convention != NamingConvention.CURRENT) {
+			return Optional.empty();
+		}
+		if (NO_LANGUAGE_CODE_CONTENT_TYPES.contains(fileName.contentType()) && fileName.languageCode() != null) {
+			return Optional.of(String.format("File name '%s': %s files carry no language code in the %s naming convention; remove '-%s'",
+					fileName.name(), fileName.contentType(), convention, fileName.languageCode()));
+		}
+		if (isLanguageRefset(fileName) && fileName.languageCode() == null) {
+			return Optional.of(String.format("File name '%s': Language refset files keep their language code in the %s naming convention, e.g. %s%s-en",
+					fileName.name(), convention, fileName.summary(), fileName.releaseType()));
+		}
+		return Optional.empty();
+	}
+
+	private static boolean isLanguageRefset(ReleaseFileName fileName) {
+		return fileName.contentType() != null && fileName.contentType().endsWith(REFSET_CONTENT_TYPE)
+				&& fileName.summary() != null && fileName.summary().endsWith(LANGUAGE_REFSET_SUMMARY);
 	}
 
 	/**

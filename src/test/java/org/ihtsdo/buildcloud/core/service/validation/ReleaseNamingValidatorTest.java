@@ -104,6 +104,27 @@ class ReleaseNamingValidatorTest {
 	}
 
 	@Test
+	void languageCodeOnlyOnLanguageRefsetsInCurrentConvention() {
+		assertTrue(validator.isValidFileName("sct2_DescriptionEdition_Snapshot_INT_20270131.txt", CURRENT));
+		assertTrue(validator.isValidFileName("sct2_TextDefinition_Delta_INT_20270131.txt", CURRENT));
+		assertTrue(validator.isValidFileName("der2_cRefsetEdition_LanguageSnapshot-en_INT_20270131.txt", CURRENT));
+
+		assertFalse(validator.isValidFileName("sct2_DescriptionEdition_Snapshot-en_INT_20270131.txt", CURRENT));
+		assertFalse(validator.isValidFileName("sct2_TextDefinitionExtension_Delta-en-AU_AU1000036_20270131.txt", CURRENT));
+		assertFalse(validator.isValidFileName("der2_cRefsetEdition_LanguageSnapshot_INT_20270131.txt", CURRENT));
+
+		List<String> violations = validator.getFileNameRuleViolations("sct2_DescriptionEdition_Snapshot-en_INT_20270131.txt", CURRENT);
+		assertEquals(1, violations.size(), violations.toString());
+		assertTrue(violations.get(0).contains("remove '-en'"), violations.get(0));
+		violations = validator.getFileNameRuleViolations("der2_cRefsetEdition_LanguageSnapshot_INT_20270131.txt", CURRENT);
+		assertEquals(1, violations.size(), violations.toString());
+		assertTrue(violations.get(0).contains("e.g. LanguageSnapshot-en"), violations.get(0));
+
+		assertTrue(validator.isValidFileName("sct2_Description_Snapshot-en_INT_20250131.txt", LEGACY));
+		assertTrue(validator.getFileNameRuleViolations("sct2_Description_Snapshot-en_INT_20250131.txt", LEGACY).isEmpty());
+	}
+
+	@Test
 	void conventionDescriptions() {
 		assertEquals("[x prefix if applicable]SnomedCT_[Product][PackageType(optional)][-ModuleId(optional)]_[ReleaseStatus]_[ReleaseDate]T[ReleaseTime]Z[.Extension(optional)]",
 				validator.getPackageNameConvention(CURRENT));

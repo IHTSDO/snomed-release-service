@@ -22,6 +22,7 @@ import java.io.*;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Function;
 
 import static org.ihtsdo.buildcloud.core.entity.BuildConfiguration.BETA_PREFIX;
 import static org.ihtsdo.buildcloud.core.service.build.RF2Constants.*;
@@ -277,75 +278,82 @@ public class Rf2FileExportRunner {
 	}
 
 	private InputStream getEquivalentInternationalFullFromLocalDirectory(ExtensionConfig extensionConfig, String transformedDeltaDataFile) throws IOException {
-		String equivalentFullFile = getEquivalentInternationalFile(extensionConfig, transformedDeltaDataFile).replace(DELTA, FULL);
-		LOGGER.info("Equivalent full file {}", equivalentFullFile);
-		if (this.dependencyReleaseDirectory != null && this.dependencyReleaseDirectory.listFiles() != null) {
-			File file = FileUtils.getRf2FileFromDirectory(this.dependencyReleaseDirectory, equivalentFullFile);
-			if (file != null) {
-				return new FileInputStream(file);
-			}
-		}
-		return getEquivalentInternationalFull(extensionConfig, transformedDeltaDataFile);
-	}
-
-	private InputStream getEquivalentInternationalFull(ExtensionConfig extensionConfig, String transformedDeltaDataFile) throws IOException {
-		String equivalentFullFile = getEquivalentInternationalFile(extensionConfig, transformedDeltaDataFile).replace(DELTA, FULL);
-		LOGGER.info("Equivalent full file {}", equivalentFullFile);
-		return buildDao.getPublishedFileArchiveEntry(INT_RELEASE_CENTER.getBusinessKey(), equivalentFullFile, extensionConfig.getDependencyRelease());
+		return getEquivalentInternationalFile(extensionConfig, constructFullOrSnapshotFilename(transformedDeltaDataFile, FULL));
 	}
 
 	private InputStream getEquivalentInternationalDeltaFromLocalDirectory(ExtensionConfig extensionConfig, String transformedDeltaDataFile) throws IOException {
-		String equivalentDeltaFile = getEquivalentInternationalFile(extensionConfig, transformedDeltaDataFile);
-		if (this.dependencyReleaseDirectory != null && this.dependencyReleaseDirectory.listFiles() != null) {
-			File file = FileUtils.getRf2FileFromDirectory(this.dependencyReleaseDirectory, equivalentDeltaFile);
-			if (file != null) {
-				return new FileInputStream(file);
-			}
-		}
-		return getEquivalentInternationalDelta(extensionConfig, transformedDeltaDataFile);
+		return getEquivalentInternationalFile(extensionConfig, transformedDeltaDataFile);
 	}
 
-	private InputStream getEquivalentInternationalDelta(ExtensionConfig extensionConfig, String transformedDeltaDataFile) throws IOException {
-		String equivalentDeltaFile = getEquivalentInternationalFile(extensionConfig, transformedDeltaDataFile);
-		return buildDao.getPublishedFileArchiveEntry(INT_RELEASE_CENTER.getBusinessKey(), equivalentDeltaFile, extensionConfig.getDependencyRelease());
+	/**
+	 * The file in the dependency package, from the local directory if it has been downloaded, holding the same content
+	 * as the extension file, whichever naming convention the extension and the dependency package follow.
+	 */
+	private InputStream getEquivalentInternationalFile(ExtensionConfig extensionConfig, String extensionFileName) throws IOException {
+		EquivalentReleaseFileMatcher equivalentFile = EquivalentReleaseFileMatcher.forDependencyRelease(extensionFileName);
+		InputStream localFile = getFileFromLocalDirectory(this.dependencyReleaseDirectory, equivalentFile, "dependency");
+		if (localFile != null) {
+			return localFile;
+		}
+		LOGGER.info("Looking for the file {} in the dependency package {}", equivalentFile, extensionConfig.getDependencyRelease());
+		return buildDao.getPublishedFileArchiveEntry(INT_RELEASE_CENTER.getBusinessKey(), equivalentFile, extensionConfig.getDependencyRelease());
 	}
 
-	private String getEquivalentInternationalFile(ExtensionConfig extensionConfig, String transformedDeltaDataFile) {
-		if (configuration.isBetaRelease() && transformedDeltaDataFile.startsWith(BETA_PREFIX)) {
-			transformedDeltaDataFile = transformedDeltaDataFile.substring(1);
-		}
-		String[] splits = transformedDeltaDataFile.split(RF2Constants.FILE_NAME_SEPARATOR);
-		StringBuilder equivalentBuilder = new StringBuilder();
-		for (int i = 0; i < 3; i++) {
-			equivalentBuilder.append(splits[i]);
-			equivalentBuilder.append(RF2Constants.FILE_NAME_SEPARATOR);
-		}
-		equivalentBuilder.append(RF2Constants.INT);
-		equivalentBuilder.append(RF2Constants.FILE_NAME_SEPARATOR);
-		equivalentBuilder.append(RF2BuildUtils.getReleaseDateFromReleasePackage(extensionConfig.getDependencyRelease()));
-		equivalentBuilder.append(RF2Constants.TXT_FILE_EXTENSION);
-		LOGGER.info("The equivalent file for {} in international package is {}", transformedDeltaDataFile, equivalentBuilder);
-		return equivalentBuilder.toString();
-	}
-
+	/**
+	 * The file in the previous release, from the local directory if it has been downloaded, holding the same content as
+	 * the current file, whichever naming convention the previous release and the current build follow.
+	 */
 	private InputStream getPreviousFileFromLocalDirectory(final String previousPublishedPackage, final String currentFileName) throws IOException {
+		EquivalentReleaseFileMatcher equivalentFile = EquivalentReleaseFileMatcher.forPreviousRelease(currentFileName);
+		// A file without a language code, as in the current naming convention, holds the content of every language
+		// file of a previous release in the legacy convention, so those files are read together
+		InputStream previousFileStream = null;
 		if (this.previousReleaseDirectory != null && this.previousReleaseDirectory.listFiles() != null) {
-			File file = FileUtils.getRf2FileFromDirectory(this.previousReleaseDirectory, currentFileName);
-			if (file != null) {
-				return new FileInputStream(file);
+			List<File> files = FileUtils.getFilesFromDirectory(this.previousReleaseDirectory, equivalentFile::findAll);
+			if (!files.isEmpty()) {
+				LOGGER.info("Found the file {} in the previous package: {}", equivalentFile, files.stream().map(File::getName).toList());
+				List<InputStream> streams = new ArrayList<>();
+				for (File file : files) {
+					streams.add(new FileInputStream(file));
+				}
+				previousFileStream = Rf2FileStreams.concatenate(streams);
 			}
 		}
-		return getPreviousFileStream(previousPublishedPackage, currentFileName);
-	}
-
-	private InputStream getPreviousFileStream(final String previousPublishedPackage, final String currentFileName) throws IOException {
-		final InputStream previousFileStream = buildDao.getPublishedFileArchiveEntry(build.getReleaseCenterKey(), currentFileName, previousPublishedPackage);
+		if (previousFileStream == null) {
+			previousFileStream = Rf2FileStreams.concatenate(buildDao.getPublishedFileArchiveEntries(build.getReleaseCenterKey(), namedSelector(equivalentFile), previousPublishedPackage));
+		}
 		if (previousFileStream == null) {
 			throw new FileNotFoundException("No equivalent of:  "
 					+ currentFileName
 					+ " found in previous published package:" + previousPublishedPackage);
 		}
 		return previousFileStream;
+	}
+
+	private static Function<Collection<String>, List<String>> namedSelector(EquivalentReleaseFileMatcher matcher) {
+		return new Function<>() {
+			@Override
+			public List<String> apply(Collection<String> fileNames) {
+				return matcher.findAll(fileNames);
+			}
+
+			@Override
+			public String toString() {
+				return matcher.toString();
+			}
+		};
+	}
+
+	private static InputStream getFileFromLocalDirectory(File directory, EquivalentReleaseFileMatcher equivalentFile, String packageDescription) throws IOException {
+		if (directory == null || directory.listFiles() == null) {
+			return null;
+		}
+		File file = FileUtils.getFileFromDirectory(directory, equivalentFile);
+		if (file == null) {
+			return null;
+		}
+		LOGGER.info("Found the file {} in the {} package: {}", equivalentFile, packageDescription, file.getName());
+		return new FileInputStream(file);
 	}
 
 	private int handleException(final Exception e, final String thisFile, int failureCount) throws ReleaseFileGenerationException {
