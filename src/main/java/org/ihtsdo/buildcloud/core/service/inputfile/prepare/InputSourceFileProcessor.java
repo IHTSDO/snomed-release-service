@@ -855,8 +855,14 @@ public class InputSourceFileProcessor {
 		return manifestFileName != null ? manifestFileName : fileNameMapWithoutNamespace.get(getFileNameWithoutCountryNameSpaceToken(sourceFileName));
 	}
 
+	/**
+	 * @return the name of the source file without any folder path or beta prefix; empty if the path is null
+	 */
 	private static String getSourceFileName(String sourceFilePath) {
 		String sourceFileName = FilenameUtils.getName(sourceFilePath);
+		if (sourceFileName == null) {
+			return "";
+		}
 		return sourceFileName.startsWith(RF2Constants.BETA_RELEASE_PREFIX) ? sourceFileName.substring(1) : sourceFileName;
 	}
 
@@ -876,8 +882,14 @@ public class InputSourceFileProcessor {
 		}
 	}
 
-	private String getFileNameWithoutCountryNameSpaceToken(String rf2FileName) {
-		rf2FileName = rf2FileName.startsWith(RF2Constants.BETA_RELEASE_PREFIX) ? rf2FileName.replaceFirst(RF2Constants.BETA_RELEASE_PREFIX, "") : rf2FileName;
+	/**
+	 * @return the file name without any beta prefix, package type tag or country/namespace element; empty if the name is null
+	 */
+	private static String getFileNameWithoutCountryNameSpaceToken(String fileName) {
+		if (fileName == null) {
+			return "";
+		}
+		String rf2FileName = fileName.startsWith(RF2Constants.BETA_RELEASE_PREFIX) ? fileName.replaceFirst(RF2Constants.BETA_RELEASE_PREFIX, "") : fileName;
 		String[] splits = rf2FileName.split(RF2Constants.FILE_NAME_SEPARATOR);
 		if (splits.length > 2) {
 			// Ignore any package type tag too, so that e.g. a source file named under the legacy convention matches a
