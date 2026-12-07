@@ -780,87 +780,84 @@ public class InputSourceFileProcessor {
 		}
 	}
 
-	private FileProcessingReportDetail copyFilesWhenIgnoringCountryAndNamespace(String sourceFileName, String source,
-																				String sourceFilePath, Map<String,String>  fileNameMapWithoutNamespace) throws IOException {
-		// ignores country and name space token check
-		FileProcessingReportDetail reportDetail = null;
-		String fileNameSpecifiedByManifest = fileNameMapWithoutNamespace.get(getFileNameWithoutCountryNameSpaceToken(sourceFileName));
-		if (fileNameSpecifiedByManifest != null) {
-			if (filesToCopyFromSource.containsKey(fileNameSpecifiedByManifest) && filesToCopyFromSource.get(fileNameSpecifiedByManifest).contains(source)) {
-				File inFile = new File(sourceFilePath);
-				File outFile = new File(outDir, fileNameSpecifiedByManifest);
-				copyOrAppend(inFile, outFile);
-				logger.info("Renamed {} to {}", inFile.getAbsolutePath(), outFile.getAbsolutePath());
-				reportDetail = new FileProcessingReportDetail(ReportType.INFO, sourceFileName, source, null, "Copied to:" + fileNameSpecifiedByManifest);
-			} else {
-				//source file is not required by the manifest
-				String msg = "Skipped as not required by the manifest:" +  sourceFileName;
-				logger.info(msg);
-				reportDetail = new FileProcessingReportDetail(ReportType.INFO, sourceFileName, source, null, msg);
-			}
-		} else {
-			if (!sourceFileName.equals(README_HEADER_FILE_NAME)) {
-				String msg = "Skipped as can't find any match in the manifest. "
-						+ "Please check the file name is specified in the manifest and has the same release date as the source file.";
-				reportDetail = new FileProcessingReportDetail(ReportType.WARNING, sourceFileName, null, source, msg);
-			}
-		}
-		return reportDetail;
-	}
+	/**
+	 * Copies the source files that no other step has processed to the manifest files they match: the file with the same
+	 * name, else one whose name differs only in its package type tag (Edition, Extension or Derivative), else one
+	 * that also differs in its country/namespace element. The release date must be the same. The same source rules apply
+	 * however the names match: a file the manifest lists with sources is taken only from those sources, and one listed
+	 * without sources is taken from the only source that holds it.
+	 */
 	private List<FileProcessingReportDetail> copyFilesToOutputDir() throws IOException {
 		List<FileProcessingReportDetail> reportDetails = new ArrayList<>();
-		Map<String,String> fileNameMapWithoutNamespace = getFileNameMapWithoutNamespaceToken();
+		Map<String, String> fileNameMapWithoutNamespace = getFileNameMapWithoutNamespaceToken();
+		Map<String, Set<String>> sourcesByManifestFile = new HashMap<>();
 		for (String source : skippedSourceFiles.keySet()) {
 			for (String sourceFilePath : skippedSourceFiles.get(source)) {
-				String sourceFileName = FilenameUtils.getName(sourceFilePath);
-				sourceFileName = sourceFileName.startsWith(RF2Constants.BETA_RELEASE_PREFIX) ? sourceFileName.substring(1) : sourceFileName;
-				if (!filesToCopyFromSource.containsKey(sourceFileName)) {
-					FileProcessingReportDetail reportDetail = copyFilesWhenIgnoringCountryAndNamespace(sourceFileName, source, sourceFilePath, fileNameMapWithoutNamespace);
-					if (reportDetail != null) {
-						reportDetails.add(reportDetail);
-					}
-				} else {
-					boolean toCopy = false;
-					if (filesToCopyFromSource.get(sourceFileName).contains(source)) {
-						//copy as specified by manifest
-						reportDetails.add(new FileProcessingReportDetail(ReportType.INFO, sourceFileName, null, source,
-								"Copied as file name and source matched with the manifest exactly."));
-						toCopy = true;
-					} else {
-						if (filesToCopyFromSource.get(sourceFileName).isEmpty()) {
-							if (fileOrKeyWithMultipleSources.containsKey(sourceFileName) && fileOrKeyWithMultipleSources.get(sourceFileName).size() > 1) {
-								//source is not specified. To check whether the same file exists in multiple sources.
-								String errorMsg = String.format(UNPROCESSABLE_MSG, "file name");
-								reportDetails.add(new FileProcessingReportDetail(ReportType.ERROR, sourceFileName, null, source, errorMsg));
-							} else {
-								//copy only one source
-								toCopy = true;
-								reportDetails.add(new FileProcessingReportDetail(ReportType.INFO, sourceFileName, null, source,
-										"Copied as the file name matched even though no source is specfied in the manifest.xml as it appears only in one source."));
-							}
-						} else {
-							// skip it as is not from the given source specified by the manifest
-							reportDetails.add(new FileProcessingReportDetail(ReportType.INFO, sourceFileName, null, source,
-									"Skipped as only the file name matched with the manifest but not the source."));
-						}
-					}
-					if (toCopy) {
-						File inFile = new File(sourceFilePath);
-						File outFile = new File(outDir, sourceFileName);
-						try {
-							copyOrAppend(inFile, outFile);
-						} catch (IOException e) {
-							String msg = String.format("Failed to copy file %s to %s", inFile.getAbsolutePath(), outFile.getAbsolutePath());
-							logger.error(msg, e);
-							throw e;
-						}
-						logger.info("Copied {} to {}", inFile.getAbsolutePath(), outFile.getAbsolutePath());
-					}
+				String manifestFileName = getManifestFileToCopyTo(getSourceFileName(sourceFilePath), fileNameMapWithoutNamespace);
+				if (manifestFileName != null) {
+					sourcesByManifestFile.computeIfAbsent(manifestFileName, name -> new HashSet<>()).add(source);
 				}
+			}
+		}
+		for (String source : skippedSourceFiles.keySet()) {
+			for (String sourceFilePath : skippedSourceFiles.get(source)) {
+				String sourceFileName = getSourceFileName(sourceFilePath);
+				String manifestFileName = getManifestFileToCopyTo(sourceFileName, fileNameMapWithoutNamespace);
+				if (manifestFileName == null) {
+					if (!sourceFileName.equals(README_HEADER_FILE_NAME)) {
+						reportDetails.add(new FileProcessingReportDetail(ReportType.WARNING, sourceFileName, null, source,
+								"Skipped as can't find any match in the manifest. "
+										+ "Please check the file name is specified in the manifest and has the same release date as the source file."));
+					}
+					continue;
+				}
+				reportDetails.add(copyToManifestFile(sourceFilePath, sourceFileName, source, manifestFileName, sourcesByManifestFile.get(manifestFileName)));
 			}
 			skippedSourceFiles.get(source).clear();
 		}
 		return reportDetails;
+	}
+
+	private FileProcessingReportDetail copyToManifestFile(String sourceFilePath, String sourceFileName, String source, String manifestFileName,
+														  Set<String> sourcesHoldingFile) throws IOException {
+		List<String> sourcesInManifest = filesToCopyFromSource.get(manifestFileName);
+		String renamed = sourceFileName.equals(manifestFileName) ? "" : " to " + manifestFileName;
+		FileProcessingReportDetail reportDetail;
+		if (sourcesInManifest.contains(source)) {
+			reportDetail = new FileProcessingReportDetail(ReportType.INFO, sourceFileName, null, source,
+					"Copied" + renamed + " as the file name and source matched with the manifest.");
+		} else if (!sourcesInManifest.isEmpty()) {
+			return new FileProcessingReportDetail(ReportType.INFO, sourceFileName, null, source,
+					"Skipped as only the file name matched with the manifest but not the source.");
+		} else if (sourcesHoldingFile != null && sourcesHoldingFile.size() > 1) {
+			return new FileProcessingReportDetail(ReportType.ERROR, sourceFileName, null, source, String.format(UNPROCESSABLE_MSG, "file name"));
+		} else {
+			reportDetail = new FileProcessingReportDetail(ReportType.INFO, sourceFileName, null, source,
+					"Copied" + renamed + " as the file name matched even though no source is specified in the manifest.xml as it appears only in one source.");
+		}
+		File inFile = new File(sourceFilePath);
+		File outFile = new File(outDir, manifestFileName);
+		try {
+			copyOrAppend(inFile, outFile);
+		} catch (IOException e) {
+			logger.error(String.format("Failed to copy file %s to %s", inFile.getAbsolutePath(), outFile.getAbsolutePath()), e);
+			throw e;
+		}
+		logger.info("Copied {} to {}", inFile.getAbsolutePath(), outFile.getAbsolutePath());
+		return reportDetail;
+	}
+
+	/**
+	 * @return the manifest file that the source file is copied to, or null if the manifest does not list it for copying
+	 */
+	private String getManifestFileToCopyTo(String sourceFileName, Map<String, String> fileNameMapWithoutNamespace) {
+		String manifestFileName = getFileNameToCopyIgnoringPackageTypeTag(sourceFileName);
+		return manifestFileName != null ? manifestFileName : fileNameMapWithoutNamespace.get(getFileNameWithoutCountryNameSpaceToken(sourceFileName));
+	}
+
+	private static String getSourceFileName(String sourceFilePath) {
+		String sourceFileName = FilenameUtils.getName(sourceFilePath);
+		return sourceFileName.startsWith(RF2Constants.BETA_RELEASE_PREFIX) ? sourceFileName.substring(1) : sourceFileName;
 	}
 
 	private void copyOrAppend(File sourceFile, File destinationFile) throws IOException {
