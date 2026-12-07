@@ -24,6 +24,8 @@ import org.ihtsdo.otf.rest.exception.BusinessServiceException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 import tools.jackson.core.JacksonException;
@@ -73,6 +75,11 @@ public class ReleaseManifestService {
             {"Delta_", "Full_"},
             {"Delta-", "Full-"},
     };
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(ReleaseManifestService.class);
+
+    /** The language code used when the terminology server gives none. */
+    private static final String DEFAULT_LANGUAGE_CODE = "en";
 
     private static final ObjectMapper JSON_TREE_MAPPER = new ObjectMapper();
 
@@ -240,13 +247,14 @@ public class ReleaseManifestService {
     }
 
     private void addCoreComponents(CodeSystem codeSystem, ReleaseManifestFolder terminologyFolder, ManifestFilenameContext filenameContext) {
-        List<String> languageCodes = new ArrayList<>(codeSystem.getLanguages().keySet());
+        List<String> languageCodes = getDescriptionLanguageCodes(codeSystem, filenameContext.namingConvention());
+        // In the current naming convention the file names carry no language code, so one file holds every language
         for (String languageCode : languageCodes) {
-            terminologyFolder.getOrAddFile(getCoreComponentFilename(filenameContext, "Description", format("-%s", languageCode)))
+            terminologyFolder.getOrAddFile(getCoreComponentFilename(filenameContext, "Description", getLanguagePostfix(filenameContext, languageCode)))
                     .addLanguageCode(languageCode);
         }
         for (String languageCode : languageCodes) {
-            terminologyFolder.getOrAddFile(getCoreComponentFilename(filenameContext, "TextDefinition", format("-%s", languageCode)))
+            terminologyFolder.getOrAddFile(getCoreComponentFilename(filenameContext, "TextDefinition", getLanguagePostfix(filenameContext, languageCode)))
                     .addLanguageCode(languageCode);
         }
         terminologyFolder.getOrAddFile(getCoreComponentFilename(filenameContext, "Identifier", ""));
@@ -254,6 +262,49 @@ public class ReleaseManifestService {
         terminologyFolder.getOrAddFile(getCoreComponentFilename(filenameContext, "Relationship", ""));
         terminologyFolder.getOrAddFile(getCoreComponentFilename(filenameContext, "RelationshipConcreteValues", ""));
         // OWLExpression file is added by the refset logic
+    }
+
+    /**
+     * The language codes of the Description and TextDefinition content, from the languages of the code system's
+     * descriptions. In the current naming convention any dialect, e.g. {@code en-AU}, is dropped and the codes are lower
+     * case and listed once; the legacy convention keeps the codes as they are. When the code system lists no language,
+     * {@code en} is used.
+     */
+    static List<String> getDescriptionLanguageCodes(CodeSystem codeSystem, NamingConvention namingConvention) {
+        Map<String, String> languages = codeSystem.getLanguages();
+        if (languages == null) {
+            languages = Collections.emptyMap();
+        }
+        List<String> languageCodes = languages.keySet().stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .map(code -> namingConvention == NamingConvention.CURRENT ? toLanguageCode(code) : code)
+                .distinct()
+                .toList();
+        if (languageCodes.isEmpty()) {
+            LOGGER.warn("Code system {} lists no description language; Description and TextDefinition files use the language code {}.",
+                    codeSystem.getShortName(), DEFAULT_LANGUAGE_CODE);
+            return List.of(DEFAULT_LANGUAGE_CODE);
+        }
+        return languageCodes;
+    }
+
+    /**
+     * @param languageOrDialectCode e.g. {@code en} or {@code en-AU}
+     * @return the language code without any dialect, in lower case, e.g. {@code en}
+     */
+    static String toLanguageCode(String languageOrDialectCode) {
+        int hyphen = languageOrDialectCode.indexOf('-');
+        return (hyphen >= 0 ? languageOrDialectCode.substring(0, hyphen) : languageOrDialectCode).toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * @return the language postfix of a Description or TextDefinition file name, e.g. {@code -en} in the legacy naming
+     * convention, or empty in the current convention, whose Description and TextDefinition file names carry no language
+     * code; Language refset file names keep theirs
+     */
+    private static String getLanguagePostfix(ManifestFilenameContext filenameContext, String languageCode) {
+        return filenameContext.namingConvention() == NamingConvention.CURRENT ? "" : "-" + languageCode;
     }
 
     private ReleaseManifestFolder addRefsets(ReleaseManifestFolder snapshotFolder, Map<String, ConceptMiniPojo> refsets,
@@ -296,6 +347,7 @@ public class ReleaseManifestService {
             fieldNameList = (List<String>) fileConfiguration.get("fieldNameList");
 
             if ("Language".equals(exportName)) {
+                // Language refset files keep their language code in both naming conventions
                 languageCode = getLangRefsetLanguageCode(generationContext.branchPath(), refset);
             } else {
                 languageCode = "";
@@ -355,18 +407,27 @@ public class ReleaseManifestService {
         return Collections.emptyMap();
     }
 
+    /**
+     * The language code postfix of a Language refset file, e.g. {@code -en}, from the language of the description that
+     * its first member refers to; {@code -en} when the refset has no member or the language is not known.
+     */
     private String getLangRefsetLanguageCode(String branchPath, ConceptMiniPojo refset) {
-        String languageCode = "-en";
+        String defaultPostfix = "-" + DEFAULT_LANGUAGE_CODE;
         Page<RefsetMember> refsetMembers = this.termServerService.getRefsetMembers(refset.getConceptId(), branchPath, true, 5, null);
-        if (refsetMembers.getTotal() > 0) {
-            RefsetMember firstLanguageRefsetMember = refsetMembers.getItems().get(0);
-            Object referencedComponent = firstLanguageRefsetMember.getReferencedComponent();
-            if (referencedComponent != null) {
-                JsonNode jsonNode = JSON_TREE_MAPPER.valueToTree(referencedComponent);
-                languageCode = String.format("-%s", jsonNode.get("lang").asText());
-            }
+        if (refsetMembers == null || refsetMembers.getTotal() == 0 || CollectionUtils.isEmpty(refsetMembers.getItems())) {
+            return defaultPostfix;
         }
-        return languageCode;
+        Object referencedComponent = refsetMembers.getItems().get(0).getReferencedComponent();
+        if (referencedComponent == null) {
+            return defaultPostfix;
+        }
+        JsonNode language = JSON_TREE_MAPPER.valueToTree(referencedComponent).get("lang");
+        if (language == null || !StringUtils.hasText(language.asText())) {
+            LOGGER.warn("No language found on the first member of language refset {}; the file uses the language code {}.",
+                    refset.getConceptId(), DEFAULT_LANGUAGE_CODE);
+            return defaultPostfix;
+        }
+        return "-" + language.asText().trim();
     }
 
     private void addRefsetAndFields(ConceptMiniPojo refset, ReleaseManifestFile refsetFile, List<String> fieldNameList) {
