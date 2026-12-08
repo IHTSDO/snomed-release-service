@@ -1185,15 +1185,21 @@ public class BuildDAOImpl implements BuildDAO {
 				|| Build.Status.RELEASE_COMPLETE_WITH_WARNINGS.equals(status);
 	}
 
+	/**
+	 * Uses the RVF URL recorded in the build report, as it points to where RVF stored the results: directly under the
+	 * build for validations run before results were kept per RVF run, or under the run ID since. Only when the report has
+	 * none, e.g. because the validation failed, is the URL derived from the build's latest RVF run ID.
+	 */
 	private void populateRvfUrlIfPresent(final Build build, final String rvfRunId) {
 		if (!isRvfRelevantStatus(build.getStatus())) {
 			return;
 		}
-		if (StringUtils.isNotBlank(rvfRunId)) {
+		final String recordedRvfUrl = getRvfUrlFromBuildReport(build);
+		if (StringUtils.isNotBlank(recordedRvfUrl)) {
+			build.setRvfURL(recordedRvfUrl);
+		} else if (StringUtils.isNotBlank(rvfRunId)) {
 			build.setRvfURL(buildRvfUrl(build, rvfRunId));
-			return;
 		}
-		populateRvfUrlFromBuildReport(build);
 	}
 
 	/**
@@ -1212,26 +1218,22 @@ public class BuildDAOImpl implements BuildDAO {
 	}
 
 	/**
-	 * Fallback for builds without an RVF run ID in the database.
+	 * @return the RVF URL recorded in the build report, or null if there is no report or it records none
 	 */
-	private void populateRvfUrlFromBuildReport(final Build build) {
-		InputStream buildReportStream = getBuildReportFileStream(build);
-		if (buildReportStream == null) {
-			return;
-		}
-
-		JSONParser jsonParser = new JSONParser();
-		try {
-			JSONObject jsonObject = (org.json.simple.JSONObject) jsonParser.parse(new InputStreamReader(buildReportStream, StandardCharsets.UTF_8));
-			final Object rvfResponse = jsonObject.get(RVF_RESPONSE_KEY);
-			if (rvfResponse != null) {
-				build.setRvfURL(rvfResponse.toString());
+	private String getRvfUrlFromBuildReport(final Build build) {
+		try (InputStream buildReportStream = getBuildReportFileStream(build)) {
+			if (buildReportStream == null) {
+				return null;
 			}
+			final JSONObject jsonObject = (JSONObject) new JSONParser().parse(new InputStreamReader(buildReportStream, StandardCharsets.UTF_8));
+			final Object rvfResponse = jsonObject.get(RVF_RESPONSE_KEY);
+			return rvfResponse != null ? rvfResponse.toString() : null;
 		} catch (IOException e) {
 			LOGGER.error("Error reading rvf_url from build_report file. Error: {}", e.getMessage());
-		} catch (ParseException e) {
+		} catch (ParseException | ClassCastException e) {
 			LOGGER.error("Error parsing build_report file. Error: {}", e.getMessage());
 		}
+		return null;
 	}
 
 	private BuildResponse findBuilds(final String releaseCenterKey, final String productKey, final List<S3Object> s3Objects) {
