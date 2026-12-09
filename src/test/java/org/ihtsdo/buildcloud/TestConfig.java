@@ -90,6 +90,12 @@ public class TestConfig extends Config {
 			}
 
 			@Override
+			public CodeSystem updateNamingConvention(String shortName, boolean legacyNamingConvention) {
+				// Not used in current tests
+				return null;
+			}
+
+			@Override
 			public List<CodeSystemVersion> getCodeSystemVersions(String shortName, boolean showFutureVersions, boolean showInternalReleases) {
 				return Collections.emptyList();
 			}

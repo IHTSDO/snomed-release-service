@@ -12,14 +12,25 @@ import org.ihtsdo.otf.rest.client.terminologyserver.SnowstormRestClient.ExportTy
 import org.ihtsdo.otf.rest.client.terminologyserver.SnowstormRestClientFactory;
 import org.ihtsdo.otf.rest.client.terminologyserver.pojo.*;
 import org.ihtsdo.otf.rest.exception.BusinessServiceException;
+import org.ihtsdo.otf.rest.exception.ResourceNotFoundException;
+import org.ihtsdo.sso.integration.SecurityUtil;
 import org.ihtsdo.otf.utils.ZipFileUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import java.io.*;
+import java.net.URI;
 import java.nio.file.*;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +56,8 @@ public class TermServerServiceImpl implements TermServerService {
 	private long retryDelayInMillis;
 
 	private static final Logger logger = LoggerFactory.getLogger(TermServerServiceImpl.class);
+
+	private final RestTemplate restTemplate = new RestTemplate();
 
 	private static final String DELTA = "Delta";
 	private static final String SNAPSHOT = "Snapshot";
@@ -131,6 +144,34 @@ public class TermServerServiceImpl implements TermServerService {
 	public List<CodeSystem> getCodeSystems() {
 		SnowstormRestClient snowstormRestClient = getSnowstormClient();
 		return snowstormRestClient.getCodeSystems();
+	}
+
+	@Override
+	public CodeSystem updateNamingConvention(String shortName, boolean legacyNamingConvention) {
+		URI uri = UriComponentsBuilder.fromUriString(termServerUrl)
+				.pathSegment("codesystems", shortName, "naming-convention")
+				.queryParam("legacyNamingConvention", legacyNamingConvention)
+				.build()
+				.toUri();
+		HttpHeaders headers = new HttpHeaders();
+		headers.set(HttpHeaders.COOKIE, SecurityUtil.getAuthenticationToken());
+		try {
+			restTemplate.exchange(uri, HttpMethod.PUT, new HttpEntity<>(headers), Void.class);
+		} catch (HttpClientErrorException e) {
+			if (e.getStatusCode() == HttpStatus.NOT_FOUND) {
+				throw new ResourceNotFoundException("Code system " + shortName + " not found.");
+			}
+			if (e.getStatusCode() == HttpStatus.FORBIDDEN || e.getStatusCode() == HttpStatus.UNAUTHORIZED) {
+				throw new AccessDeniedException("Only an admin of code system " + shortName + " can change its naming convention.");
+			}
+			throw e;
+		}
+		logger.info("{} set the naming convention of code system {} to {}.", SecurityUtil.getUsername(), shortName,
+				legacyNamingConvention ? "legacy" : "current");
+		return getCodeSystems().stream()
+				.filter(codeSystem -> shortName.equals(codeSystem.getShortName()))
+				.findFirst()
+				.orElseThrow(() -> new ResourceNotFoundException("Code system " + shortName + " not found."));
 	}
 
 	@Override
