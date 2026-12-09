@@ -94,7 +94,7 @@ public class ManifestCheck extends PreconditionCheck {
 						warningMsg = invalidReleaseVersionMsg;
 					}
 					if (!validReleasePackageName) {
-						String invalidPackageNameMsg = String.format(INVALID_RELEASE_PACKAGE_NAME_MSG, releaseNamingValidator.getPackageNameConvention(namingConvention));
+						String invalidPackageNameMsg = getInvalidPackageNameMessage(manifestListing.getFolder().getName(), namingConvention);
 						warningMsg = StringUtils.hasLength(invalidReleaseVersionMsg) ?
 								warningMsg + " " + invalidPackageNameMsg : invalidPackageNameMsg;
 					}
@@ -107,6 +107,17 @@ public class ManifestCheck extends PreconditionCheck {
 			LOGGER.error(String.format("Exception thrown when validating manifest file for build %s", build.getId()), e);
 			fatalError("Build manifest is missing or invalid: " + e.getMessage());
 		}
+	}
+
+	/**
+	 * The expected package name convention, followed in the current naming convention by why the name breaks it, e.g.
+	 * that the ManagedService product option or the RF1/RF2 format element is no longer allowed.
+	 */
+	private String getInvalidPackageNameMessage(final String packageName, final NamingConvention namingConvention) {
+		final StringBuilder message = new StringBuilder(String.format(INVALID_RELEASE_PACKAGE_NAME_MSG, releaseNamingValidator.getPackageNameConvention(namingConvention)));
+		releaseNamingValidator.getPackageNameRuleViolations(packageName, namingConvention)
+				.forEach(violation -> message.append(" ").append(violation));
+		return message.toString();
 	}
 
 	private String validateManifestStructure(final ListingType manifestListing) {

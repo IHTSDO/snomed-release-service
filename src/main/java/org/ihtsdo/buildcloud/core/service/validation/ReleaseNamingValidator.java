@@ -90,6 +90,19 @@ public class ReleaseNamingValidator {
 	}
 
 	/**
+	 * The reasons a package name breaks a rule of the current naming convention, beyond not matching its pattern: the
+	 * {@code ManagedService} product option and the RF1/RF2 format element are not allowed, e.g.
+	 * {@code SnomedCT_ManagedServiceBE_PRODUCTION_20270315T120000Z} and {@code SnomedCT_InternationalRF2_PRODUCTION_20270131T120000Z}.
+	 * Empty when the name is valid, does not match the current pattern at all, or the convention is legacy or not known.
+	 */
+	public List<String> getPackageNameRuleViolations(String packageName, NamingConvention convention) {
+		if (convention != NamingConvention.CURRENT || namingConventions.parsePackageName(packageName, convention).isEmpty()) {
+			return List.of();
+		}
+		return namingConventions.validatePackageName(packageName, convention);
+	}
+
+	/**
 	 * @param convention the convention to check against, or null to accept either convention
 	 * @return whether the RF2 file name follows the convention
 	 */

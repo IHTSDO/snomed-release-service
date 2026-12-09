@@ -104,6 +104,23 @@ class ReleaseNamingValidatorTest {
 	}
 
 	@Test
+	void packageNameRuleViolationsOnlyApplyToCurrentConvention() {
+		List<String> managedService = validator.getPackageNameRuleViolations("SnomedCT_ManagedServiceBE_PRODUCTION_20270315T120000Z", CURRENT);
+		assertEquals(1, managedService.size());
+		assertTrue(managedService.get(0).contains("'ManagedService' product option is not allowed"), managedService.get(0));
+
+		List<String> format = validator.getPackageNameRuleViolations(LEGACY_PACKAGE, CURRENT);
+		assertEquals(1, format.size());
+		assertTrue(format.get(0).contains("RF1/RF2 format element is not allowed"), format.get(0));
+
+		assertTrue(validator.getPackageNameRuleViolations(CURRENT_PACKAGE, CURRENT).isEmpty());
+		assertTrue(validator.getPackageNameRuleViolations("SnomedCT_ManagedServiceBE_PRODUCTION_20270315T120000Z", LEGACY).isEmpty());
+		assertTrue(validator.getPackageNameRuleViolations(LEGACY_PACKAGE, LEGACY).isEmpty());
+		assertTrue(validator.getPackageNameRuleViolations(LEGACY_PACKAGE, null).isEmpty());
+		assertTrue(validator.getPackageNameRuleViolations("SnomedCT_Release_20140731", CURRENT).isEmpty());
+	}
+
+	@Test
 	void languageCodeOnlyOnLanguageRefsetsInCurrentConvention() {
 		assertTrue(validator.isValidFileName("sct2_DescriptionEdition_Snapshot_INT_20270131.txt", CURRENT));
 		assertTrue(validator.isValidFileName("sct2_TextDefinition_Delta_INT_20270131.txt", CURRENT));
