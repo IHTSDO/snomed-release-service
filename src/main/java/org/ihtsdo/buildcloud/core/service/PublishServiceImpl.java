@@ -462,7 +462,8 @@ public class PublishServiceImpl implements PublishService {
 					}
 				}
 				String moduleId = getModuleId(build);
-				moduleStorageCoordinator.upload(shortName, moduleId, build.getConfiguration().getEffectiveTimeSnomedFormat(), releaseFile, md5File);
+				//We only upload to the MSC when publishing
+				moduleStorageCoordinator.upload(shortName, moduleId, build.getConfiguration().getEffectiveTimeSnomedFormat(), releaseFile, md5File, true);
 				moduleStorageCoordinatorCache.clearCachedReleases();
 			} finally {
 				org.apache.commons.io.FileUtils.forceDelete(releaseFile);
