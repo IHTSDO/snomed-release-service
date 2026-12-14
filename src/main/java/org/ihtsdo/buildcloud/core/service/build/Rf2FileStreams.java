@@ -9,8 +9,8 @@ import java.util.Deque;
 import java.util.List;
 
 /**
- * Joins RF2 files of the same kind into one stream, e.g. the per-language Description files of a release in the legacy
- * naming convention, which together hold the content of a single Description file in the current convention.
+ * Joins RF2 files of the same kind into one stream, e.g. the per-dialect Description files of a release, such as
+ * {@code -de-ch} and {@code -de-li}, which together hold the content of a single {@code -de} Description file.
  */
 public final class Rf2FileStreams {
 

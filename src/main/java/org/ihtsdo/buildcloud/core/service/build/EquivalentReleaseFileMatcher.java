@@ -25,11 +25,9 @@ import java.util.regex.Pattern;
  *     <li>the renamed refset files, e.g. {@code AssociationReference} matches {@code Association} and
  *     {@code SimpleRefset} matches {@code Simple};</li>
  *     <li>the dialect, e.g. {@code sct2_Description_Delta-en_...} matches {@code sct2_Description_Delta-en-AU_...},
- *     although a file with the same dialect is chosen first when the package holds both;</li>
- *     <li>the language code, when only one of the names has one, as files in the current naming convention carry no
- *     language code, e.g. {@code sct2_DescriptionEdition_Delta_...} matches {@code sct2_Description_Delta-en_...}.
- *     A file without a language code holds every language, so it matches all the files of the other package that
- *     differ only in their language code: see {@link #findAll(Collection)}.</li>
+ *     although a file with the same dialect is chosen first when the package holds both. A file with a language code
+ *     but no dialect holds every dialect of that language, so it matches all the files of the other package that
+ *     differ only in their dialect: see {@link #findAll(Collection)}.</li>
  * </ul>
  * For a previous release the country/namespace element must also be the same, as it is for files of the same product;
  * for a dependency release it is ignored, since the dependency belongs to another product.
@@ -91,9 +89,9 @@ public final class EquivalentReleaseFileMatcher implements Function<Collection<S
 
 	/**
 	 * The equivalent files, in the order given: those with the same language and dialect code, or none, if there are
-	 * any; else those with the same language code; else, when only one side has a language code, every file that
-	 * differs only in it, e.g. both {@code sct2_Description_Delta-en_...} and {@code sct2_Description_Delta-fr_...}
-	 * for {@code sct2_DescriptionEdition_Delta_...}, whose content they hold together.
+	 * any; else those with the same language code, e.g. both {@code sct2_Description_Delta-de-ch_...} and
+	 * {@code sct2_Description_Delta-de-li_...} for {@code sct2_DescriptionEdition_Delta-de_...}, whose content they hold
+	 * together.
 	 *
 	 * @param candidates the names, with or without a folder path, of the files in a package
 	 * @return the equivalent files, or an empty list if there is none
@@ -119,9 +117,7 @@ public final class EquivalentReleaseFileMatcher implements Function<Collection<S
 		/** The same language and dialect code, or neither name has one. */
 		SAME_DIALECT,
 		/** The same language code, whatever the dialect. */
-		SAME_LANGUAGE,
-		/** Only one of the names has a language code. */
-		ONE_WITHOUT_LANGUAGE
+		SAME_LANGUAGE
 	}
 
 	@Override
@@ -174,7 +170,6 @@ public final class EquivalentReleaseFileMatcher implements Function<Collection<S
 			return switch (languageMatch) {
 				case SAME_DIALECT -> Objects.equals(dialect, other.dialect);
 				case SAME_LANGUAGE -> language != null && language.equals(other.language);
-				case ONE_WITHOUT_LANGUAGE -> (language == null) != (other.language == null);
 			};
 		}
 

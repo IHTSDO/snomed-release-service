@@ -28,8 +28,10 @@ import java.util.stream.Stream;
 @Component
 public class ReleaseNamingValidator {
 
-	/** Content types whose files carry no language code in the current naming convention. */
-	private static final Set<String> NO_LANGUAGE_CODE_CONTENT_TYPES = Set.of("Description", "TextDefinition");
+	/** Content types whose files carry a language code but no dialect code in the current naming convention. */
+	private static final Set<String> NO_DIALECT_CODE_CONTENT_TYPES = Set.of("Description", "TextDefinition");
+
+	private static final String DIALECT_SEPARATOR = "-";
 
 	private static final String REFSET_CONTENT_TYPE = "Refset";
 
@@ -112,8 +114,8 @@ public class ReleaseNamingValidator {
 
 	/**
 	 * The reasons a file name breaks a rule of a known convention, beyond not matching its pattern, e.g. using
-	 * {@code AssociationReference} instead of {@code Association}, or a language code on a Description file in the
-	 * current convention. Empty when the name is valid, does not match the pattern at all or the convention is not known.
+	 * {@code AssociationReference} instead of {@code Association}, or a Description file without a language code or with
+	 * a dialect code in the current convention. Empty when the name is valid, does not match the pattern at all or the convention is not known.
 	 */
 	public List<String> getFileNameRuleViolations(String fileName, NamingConvention convention) {
 		if (convention == null || namingConventions.parseFileName(fileName, convention).isEmpty()) {
@@ -131,17 +133,27 @@ public class ReleaseNamingValidator {
 	}
 
 	/**
-	 * In the current naming convention Description and TextDefinition files hold every language and carry no language
-	 * code, while Language refset files keep theirs, e.g. {@code der2_cRefsetEdition_LanguageSnapshot-en_INT_20270131.txt}.
-	 * The legacy convention has no such rule.
+	 * In the current naming convention a Description or TextDefinition file carries a language code but no dialect code,
+	 * e.g. {@code sct2_DescriptionEdition_Snapshot-de_INT_20270131.txt}, not {@code sct2_DescriptionEdition_Snapshot_INT_20270131.txt}
+	 * or {@code sct2_DescriptionEdition_Snapshot-de-ch_INT_20270131.txt}, while Language refset files keep their language
+	 * or dialect code, e.g. {@code der2_cRefsetEdition_LanguageSnapshot-en_INT_20270131.txt}. The legacy convention has
+	 * no such rule.
 	 */
 	static Optional<String> getLanguageCodeViolation(ReleaseFileName fileName, NamingConvention convention) {
 		if (convention != NamingConvention.CURRENT) {
 			return Optional.empty();
 		}
-		if (NO_LANGUAGE_CODE_CONTENT_TYPES.contains(fileName.contentType()) && fileName.languageCode() != null) {
-			return Optional.of(String.format("File name '%s': %s files carry no language code in the %s naming convention; remove '-%s'",
-					fileName.name(), fileName.contentType(), convention, fileName.languageCode()));
+		String languageCode = fileName.languageCode();
+		if (NO_DIALECT_CODE_CONTENT_TYPES.contains(fileName.contentType())) {
+			if (languageCode == null) {
+				return Optional.of(String.format("File name '%s': %s files carry a language code in the %s naming convention, e.g. %s%s-en",
+						fileName.name(), fileName.contentType(), convention, fileName.summary(), fileName.releaseType()));
+			}
+			if (languageCode.contains(DIALECT_SEPARATOR)) {
+				String language = languageCode.substring(0, languageCode.indexOf(DIALECT_SEPARATOR));
+				return Optional.of(String.format("File name '%s': %s files carry a language code but no dialect code in the %s naming convention; use '-%s' instead of '-%s'",
+						fileName.name(), fileName.contentType(), convention, language, languageCode));
+			}
 		}
 		if (isLanguageRefset(fileName) && fileName.languageCode() == null) {
 			return Optional.of(String.format("File name '%s': Language refset files keep their language code in the %s naming convention, e.g. %s%s-en",

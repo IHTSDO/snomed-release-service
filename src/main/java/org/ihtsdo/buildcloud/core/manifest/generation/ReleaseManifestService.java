@@ -248,13 +248,12 @@ public class ReleaseManifestService {
 
     private void addCoreComponents(CodeSystem codeSystem, ReleaseManifestFolder terminologyFolder, ManifestFilenameContext filenameContext) {
         List<String> languageCodes = getDescriptionLanguageCodes(codeSystem, filenameContext.namingConvention());
-        // In the current naming convention the file names carry no language code, so one file holds every language
         for (String languageCode : languageCodes) {
-            terminologyFolder.getOrAddFile(getCoreComponentFilename(filenameContext, "Description", getLanguagePostfix(filenameContext, languageCode)))
+            terminologyFolder.getOrAddFile(getCoreComponentFilename(filenameContext, "Description", format("-%s", languageCode)))
                     .addLanguageCode(languageCode);
         }
         for (String languageCode : languageCodes) {
-            terminologyFolder.getOrAddFile(getCoreComponentFilename(filenameContext, "TextDefinition", getLanguagePostfix(filenameContext, languageCode)))
+            terminologyFolder.getOrAddFile(getCoreComponentFilename(filenameContext, "TextDefinition", format("-%s", languageCode)))
                     .addLanguageCode(languageCode);
         }
         terminologyFolder.getOrAddFile(getCoreComponentFilename(filenameContext, "Identifier", ""));
@@ -296,15 +295,6 @@ public class ReleaseManifestService {
     static String toLanguageCode(String languageOrDialectCode) {
         int hyphen = languageOrDialectCode.indexOf('-');
         return (hyphen >= 0 ? languageOrDialectCode.substring(0, hyphen) : languageOrDialectCode).toLowerCase(Locale.ROOT);
-    }
-
-    /**
-     * @return the language postfix of a Description or TextDefinition file name, e.g. {@code -en} in the legacy naming
-     * convention, or empty in the current convention, whose Description and TextDefinition file names carry no language
-     * code; Language refset file names keep theirs
-     */
-    private static String getLanguagePostfix(ManifestFilenameContext filenameContext, String languageCode) {
-        return filenameContext.namingConvention() == NamingConvention.CURRENT ? "" : "-" + languageCode;
     }
 
     private ReleaseManifestFolder addRefsets(ReleaseManifestFolder snapshotFolder, Map<String, ConceptMiniPojo> refsets,

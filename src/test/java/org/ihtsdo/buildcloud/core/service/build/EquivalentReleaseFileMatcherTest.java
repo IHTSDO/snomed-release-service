@@ -58,16 +58,26 @@ class EquivalentReleaseFileMatcherTest {
 	}
 
 	@Test
-	void fileWithoutLanguageCodeMatchesEveryLanguageFile() {
+	void fileWithLanguageCodeMatchesEveryDialectFileOfThatLanguage() {
+		List<String> previousFiles = List.of(
+				"sct2_Description_Snapshot-de-ch_CH1000195_20270315.txt",
+				"sct2_Description_Snapshot-de-li_CH1000195_20270315.txt",
+				"sct2_Description_Snapshot-fr_CH1000195_20270315.txt",
+				"sct2_TextDefinition_Snapshot-de-ch_CH1000195_20270315.txt");
+		assertEquals(List.of("sct2_Description_Snapshot-de-ch_CH1000195_20270315.txt", "sct2_Description_Snapshot-de-li_CH1000195_20270315.txt"),
+				EquivalentReleaseFileMatcher.forPreviousRelease("sct2_DescriptionExtension_Snapshot-de_CH1000195_20270915.txt").findAll(previousFiles));
+		assertEquals(List.of("sct2_Description_Snapshot-fr_CH1000195_20270315.txt"),
+				EquivalentReleaseFileMatcher.forPreviousRelease("sct2_DescriptionExtension_Snapshot-fr_CH1000195_20270915.txt").findAll(previousFiles));
+	}
+
+	@Test
+	void fileWithoutLanguageCodeMatchesNoLanguageFile() {
 		List<String> previousFiles = List.of(
 				"sct2_Description_Snapshot-nl_BE1000172_20270315.txt",
-				"sct2_Description_Snapshot-fr_BE1000172_20270315.txt",
-				"sct2_TextDefinition_Snapshot-nl_BE1000172_20270315.txt");
-		assertEquals(List.of("sct2_Description_Snapshot-nl_BE1000172_20270315.txt", "sct2_Description_Snapshot-fr_BE1000172_20270315.txt"),
+				"sct2_Description_Snapshot-fr_BE1000172_20270315.txt");
+		assertEquals(List.of(),
 				EquivalentReleaseFileMatcher.forPreviousRelease("sct2_DescriptionEdition_Snapshot_BE1000172_20270915.txt").findAll(previousFiles));
-		assertEquals(List.of("sct2_Description_Snapshot-fr_BE1000172_20270315.txt"),
-				EquivalentReleaseFileMatcher.forPreviousRelease("sct2_Description_Snapshot-fr_BE1000172_20270915.txt").findAll(previousFiles));
-		assertEquals(Optional.of("der2_cRefsetEdition_LanguageFull_INT_20270101.txt"),
+		assertEquals(Optional.empty(),
 				EquivalentReleaseFileMatcher.forDependencyRelease("der2_cRefset_LanguageFull-en_AU1000036_20270131.txt")
 						.apply(List.of("der2_cRefsetEdition_LanguageFull_INT_20270101.txt")));
 	}

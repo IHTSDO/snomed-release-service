@@ -305,8 +305,8 @@ public class Rf2FileExportRunner {
 	 */
 	private InputStream getPreviousFileFromLocalDirectory(final String previousPublishedPackage, final String currentFileName) throws IOException {
 		EquivalentReleaseFileMatcher equivalentFile = EquivalentReleaseFileMatcher.forPreviousRelease(currentFileName);
-		// A file without a language code, as in the current naming convention, holds the content of every language
-		// file of a previous release in the legacy convention, so those files are read together
+		// A file whose language code has no dialect holds the content of every dialect file of that language in the
+		// previous release, so those files are read together
 		InputStream previousFileStream = null;
 		if (this.previousReleaseDirectory != null && this.previousReleaseDirectory.listFiles() != null) {
 			List<File> files = FileUtils.getFilesFromDirectory(this.previousReleaseDirectory, equivalentFile::findAll);
